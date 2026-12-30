@@ -1,0 +1,152 @@
+/* b232: 360 Report / Estimate & Gaps - month-wise "Sheet link" box.
+   Har month ka link Google Sheet ke "Hub Settings" tab me key sheet360:YYYY-MM ke saath jata hai. */
+(function(){
+ var API='https://infinity-performance-hub-data.pages.dev/api/rpc';
+ function tok(){try{return sessionStorage.getItem('ap.tok')||''}catch(e){return ''}}
+ function rpc(fn,args){return fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fn:fn,args:args})}).then(function(r){return r.json()})}
+ var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+ var now=new Date(),months=[];
+ for(var y=2026;y<=now.getFullYear();y++)for(var m=0;m<12;m++)months.push(y+'-'+('0'+(m+1)).slice(-2));
+ var curKey=months[months.length-1];
+ function label(k){var p=k.split('-');return MN[+p[1]-1]+'-'+p[0]}
+ function box(){
+  if(document.getElementById('hubset'))return;
+  var host=document.getElementById('mcc');if(!host)return;
+  var d=document.createElement('div');d.id='hubset';
+  d.style.cssText='margin:10px 0 14px;padding:12px 14px;border:1px solid #d9d3e8;border-radius:12px;background:#fbf9ff';
+  d.innerHTML='<div style="font-weight:700;margin-bottom:6px">Report sheet link (month-wise 360 data)</div>'
+   +'<div style="font-size:12px;color:#6b6480;margin-bottom:8px">Jis month ka link paste karo, us month ka 360 data usi sheet se aayega. Sheet me Lead Last Activity / Calling Report / Funnel Management / Activity Dump tabs hone chahiye. 360 Report aur Estimate &amp; Gaps dono yahi link use karte hain.</div>'
+   +'<select id="hubsetMon" style="padding:8px 10px;border:1px solid #cfd6e6;border-radius:8px;margin-right:8px">'+months.map(function(k){return '<option value="'+k+'">'+label(k)+'</option>'}).join('')+'</select>'
+   +'<input id="hubsetUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/..." style="width:55%;min-width:260px;padding:8px 10px;border:1px solid #cfd6e6;border-radius:8px">'
+   +' <button id="hubsetSave" style="padding:8px 16px;border:0;border-radius:8px;background:#6d28d9;color:#fff;font-weight:600;cursor:pointer">Save link</button>'
+   +' <span id="hubsetMsg" style="margin-left:10px;font-size:12px"></span>';
+  host.insertBefore(d,host.firstChild);
+  var sel=document.getElementById('hubsetMon'),inp=document.getElementById('hubsetUrl'),msg=document.getElementById('hubsetMsg');
+  sel.value=curKey;
+  function load(tries){
+   tries=tries||0;msg.textContent='';
+   var t=tok();
+   if(!t&&tries<6){setTimeout(function(){load(tries+1)},1200);return}
+   rpc('settingsGet',[t]).then(function(j){
+    var v=(j&&j.v&&j.v.settings)||{};
+    var val=v['sheet360:'+sel.value]||v['sheet360']||'';
+    if(val)inp.value=val;
+    if(val&&!v['sheet360:'+sel.value])msg.textContent='(purana single link dikh raha hai — Save karne par is month ke naam par jud jayega)';
+   }).catch(function(){if(tries<6)setTimeout(function(){load(tries+1)},1500)});
+  }
+  sel.onchange=load;load();
+  document.getElementById('hubsetSave').onclick=function(){
+   var u=inp.value.trim();
+   if(!/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]+/.test(u)&&!/^[A-Za-z0-9_-]{30,}$/.test(u)){msg.textContent='Ye Google Sheet ka link nahi lagta.';msg.style.color='#b91c1c';return}
+   msg.textContent='Saving...';msg.style.color='#6b6480';
+   rpc('settingsSet',[tok(),{key:'sheet360:'+sel.value,value:u}]).then(function(j){
+    if(j&&j.ok){msg.textContent='Saved for '+label(sel.value)+'.';msg.style.color='#15803d'}
+    else{msg.textContent=(j&&j.error)||'Save nahi hua.';msg.style.color='#b91c1c'}
+   }).catch(function(e){msg.textContent='Save nahi hua: '+e;msg.style.color='#b91c1c'});
+  };
+ }
+ var iv=setInterval(function(){box();if(document.getElementById('hubset'))clearInterval(iv)},1500);
+ try{var mo=new MutationObserver(function(){if(!document.getElementById('hubset'))box()});mo.observe(document.body,{childList:true,subtree:true})}catch(e){}
+ document.addEventListener('click',function(){setTimeout(box,600)},true);
+})();
+
+/* build 261: sheet-cache bar.
+   Shows when the sheet data on screen was actually read, and gives the owner a manual
+   refresh that drops the worker's range cache and re-reads from Google. */
+(function () {
+  var API = 'https://infinity-performance-hub-data.pages.dev/api/rpc';
+  function tok() { try { return sessionStorage.getItem('ap.tok') || ''; } catch (e) { return ''; } }
+  function rpc(fn, args) {
+    return fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fn: fn, args: args || [] }) }).then(function (r) { return r.json(); });
+  }
+  function hhmm(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  }
+  var bar = null, btn = null, txt = null, info = null, busy = false;
+  function build() {
+    if (bar) return;
+    bar = document.createElement('div');
+    bar.id = 'cachebar';
+    bar.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:99998;display:flex;align-items:center;gap:10px;' +
+      'background:#1f1b2e;color:#efeaff;border:1px solid #4b3f78;border-radius:10px;padding:7px 11px;' +
+      'font:600 12px/1.2 system-ui,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.35)';
+    txt = document.createElement('span');
+    txt.textContent = 'Sheet data: …';
+    bar.appendChild(txt);
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Refresh data';
+    btn.style.cssText = 'display:none;background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:5px 10px;font:700 12px system-ui,sans-serif;cursor:pointer';
+    btn.onclick = function () {
+      if (busy) return;
+      busy = true; btn.disabled = true; btn.textContent = 'Refreshing…';
+      rpc('cacheClear', [tok()]).then(function (j) {
+        if (!j || !j.ok) { btn.textContent = 'Refresh failed'; btn.disabled = false; busy = false; setTimeout(paint, 2500); return; }
+        location.reload();
+      }).catch(function () { btn.textContent = 'Refresh failed'; btn.disabled = false; busy = false; });
+    };
+    bar.appendChild(btn);
+    document.body.appendChild(bar);
+  }
+  function paint() {
+    var t = tok();
+    if (!t) { if (bar) bar.style.display = 'none'; return; }
+    build();
+    bar.style.display = 'flex';
+    rpc('cacheInfo', [t]).then(function (j) {
+      if (!j || !j.ok) { txt.textContent = 'Sheet data: —'; return; }
+      info = j.v || {};
+      var when = hhmm(info.oldest);
+      var warm = info.warmAt ? hhmm(info.warmAt) : '';
+      txt.textContent = (when ? ('Sheet data read ' + when + ' · Prospect live') : 'Sheet data: reading…')
+        + (warm ? (' · pre-warmed ' + warm) : '')
+;
+      if (info.owner) btn.style.display = 'inline-block';
+    }).catch(function () { txt.textContent = 'Sheet data: —'; });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint); else paint();
+  /* build 262: the bar used to wait a full minute after a sign-in (the page does not reload
+     on login), so it looked missing. Watch the token every 3 s and paint the moment it appears;
+     the network call still runs at most once a minute. */
+  var lastTok = tok(), tick = 0;
+  setInterval(function () {
+    var t = tok();
+    tick++;
+    if (t !== lastTok) { lastTok = t; paint(); return; }
+    if (tick % 20 === 0) paint();
+  }, 3000);
+})();
+
+/* build 264: owner-only "Show" in the Access Control panel. The worker decrypts the stored
+   password (pwenc:v1) and only answers the owner; everyone else gets a refusal. */
+(function () {
+  var API = 'https://infinity-performance-hub-data.pages.dev/api/rpc';
+  function tok() { try { return sessionStorage.getItem('ap.tok') || ''; } catch (e) { return ''; } }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-pwmail]') : null;
+    if (!b) return;
+    ev.preventDefault();
+    var mail = b.getAttribute('data-pwmail') || '';
+    var box = b.nextElementSibling;
+    if (b.getAttribute('data-shown') === '1') {
+      if (box) box.textContent = '';
+      b.textContent = 'Show'; b.removeAttribute('data-shown');
+      return;
+    }
+    b.textContent = '…';
+    fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fn: 'pwShow', args: [tok(), { email: mail }] }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.ok && j.v && j.v.password) {
+          if (box) box.textContent = j.v.password;
+          b.textContent = 'Hide'; b.setAttribute('data-shown', '1');
+        } else {
+          if (box) box.textContent = (j && j.v && j.v.note) || (j && j.error) || 'No stored password - set a new one.';
+          b.textContent = 'Show';
+        }
+      })
+      .catch(function () { b.textContent = 'Show'; if (box) box.textContent = 'Could not read it.'; });
+  });
+})();

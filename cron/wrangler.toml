@@ -1,0 +1,10 @@
+name = "infinity-hub-sync"
+main = "sync-worker.js"
+compatibility_date = "2026-12-01"
+
+# every 3 minutes (Pages Functions have no cron; this Worker only pings the data worker)
+[triggers]
+crons = ["*/10 * * * *"]
+
+# secrets to set:  wrangler secret put DATA_URL   (https://infinity-performance-hub-data.pages.dev)
+#                  wrangler secret put CRON_SECRET (same value as the data worker's CRON_SECRET)
