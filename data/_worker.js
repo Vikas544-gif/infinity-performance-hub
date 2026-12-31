@@ -3344,6 +3344,47 @@ async function onRequest(context) {
     }
     return json({ ok: true, v: { done: done.length, failed: failed.length, failedKeys: failed.slice(0, 20) } }, 200);
   }
+  /* build 242b (31 Dec 09:28): getDashboardTargets was coming from the dead upstream worker
+     (1.7-7.4 s, and only while an old snapshot lived). The targets are in the dashboard sheet's
+     "Dashboard Saved Data" tab under "1. AGENT TARGETS (sales count)": Month (Excel serial),
+     Agent Code, Agent Name, Centre, TL, Target. Read natively, cached 10 min. */
+  if (fn === "getDashboardTargets") {
+    const tuid = await readSession(context.env, tok);
+    if (!tuid) return json({ ok: false, error: "No access." }, 200);
+    const tkey = new Request("https://hub-cache.internal/targets/v1");
+    try {
+      const hit = await caches.default.match(tkey);
+      if (hit) { const t = await hit.text(); return new Response(t, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) }); }
+    } catch (e) {}
+    let targets = {}, nrows = 0;
+    try {
+      const rows = await readRange(context.env, SHEET_DASH, "'Dashboard Saved Data'!A1:F3000");
+      let start = -1;
+      for (let i = 0; i < rows.length; i++) {
+        const c0 = String((rows[i] || [])[0] === undefined ? "" : (rows[i] || [])[0]);
+        if (/agent\s*targets/i.test(c0)) { start = i + 1; break; }
+      }
+      if (start < 0) return json({ ok: false, error: "Targets section not found in Dashboard Saved Data" }, 200);
+      let hi = start;
+      while (hi < rows.length && !/month/i.test(String((rows[hi] || [])[0] === undefined ? "" : (rows[hi] || [])[0]))) hi++;
+      for (let i = hi + 1; i < rows.length; i++) {
+        const r = rows[i] || [];
+        const mo = r[0], code = String(r[1] === undefined || r[1] === null ? "" : r[1]).trim();
+        const val = Number(String(r[5] === undefined || r[5] === null ? "" : r[5]).replace(/,/g, ""));
+        if (!code || !isFinite(val)) { if (!code && !String(r[2] || "").trim()) break; continue; }
+        let d = serDate(mo);
+        if (!d && typeof mo === "string" && /^\d{4}-\d{2}/.test(mo)) d = new Date(mo + "-01T00:00:00Z");
+        if (!d) continue;
+        targets[ymKey(d) + "|code:" + code] = { value: val, rev: 1, updatedAt: new Date().toISOString() };
+        nrows++;
+      }
+    } catch (e) {
+      return json({ ok: false, error: "Targets read failed: " + String((e && e.message) || e) }, 200);
+    }
+    const body = JSON.stringify({ ok: true, v: { age: 0, targets: targets, canEdit: !!OWNER_ALIAS[tuid], readAt: new Date().toISOString() } });
+    try { waitUntil(caches.default.put(tkey, new Response(body, { headers: { "content-type": "application/json", "cache-control": "max-age=600" } }))); } catch (e) {}
+    return new Response(body, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
+  }
   if (fn === "__range") {
     if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
     try {
