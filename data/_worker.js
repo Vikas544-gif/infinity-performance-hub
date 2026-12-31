@@ -792,9 +792,10 @@ async function prosBuildOne(env, centre) {
       };
       const spec = map[centre];
       const tok = await accessToken(env);
-      const meta = await gfetch("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spec[0]) + "?fields=properties.title", { headers: { authorization: "Bearer " + tok } });
-      const metaJ = await meta.json();
-      const title = (metaJ && metaJ.properties && metaJ.properties.title) || centre;
+      /* build 267b (31 Dec): the spreadsheet-title call was one more Sheets read per centre, four per
+         page load, purely cosmetic - the centre name is already known. Dropped to stay under the
+         60 reads/minute/user quota. */
+      const title = centre;
       const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
       const ser2iso = function(v) {
         if (typeof v === "number" && v > 20000 && v < 80000) { const ms = Math.round((v - 25569) * 86400000); if (isFinite(ms)) return new Date(ms).toISOString().slice(0, 10); }
@@ -2108,12 +2109,52 @@ async function mccStoredCallDetail(env) {
 function prosCacheKey(want) {
   return new Request("https://hub-pros.internal/v2/" + encodeURIComponent(want || "all") + "/2026-12");
 }
+/* build 266b (31 Dec): one page load used to fire ~16 Sheets reads per page (4 centres x metadata +
+   2-3 ranges), and Prospect + AGT + the health card together blew the 60 reads/minute/user quota, so
+   centres came back "Could not read this centre". Now each centre is read once per 60 s, retried twice
+   with backoff, read one centre at a time, and a failure falls back to the last good copy in KV. */
+const PROS_LASTGOOD_MS = 30 * 60 * 1000;
+const PROS_LG_WRITE_MS = 15 * 60 * 1000;
+async function prosBuildOneRetry(env, c) {
+  let lastErr = null;
+  for (let k = 0; k < 3; k++) {
+    try { return await prosBuildOne(env, c); }
+    catch (e) { lastErr = e; if (k < 2) await new Promise(function (r) { setTimeout(r, k === 0 ? 2000 : 5000); }); }
+  }
+  throw lastErr || new Error("read failed");
+}
+async function prosLastGoodGet(env, c) {
+  try { const r = await env.KV.get("proslast:" + c); if (!r) return null; const j = JSON.parse(r); if (j && j.t && j.src) return j; } catch (e) {}
+  return null;
+}
+async function prosLastGoodPut(env, c, src) {
+  try {
+    const cur = await prosLastGoodGet(env, c);
+    if (cur && Date.now() - cur.t < PROS_LG_WRITE_MS) return;
+    await kvPutSafe(env, "proslast:" + c, JSON.stringify({ t: Date.now(), src: src }), { expirationTtl: 86400 });
+  } catch (e) {}
+}
 async function prosPayloadFor(env, want) {
   const ALL = ["Malad", "Navi Mumbai", "Pune", "Thane"];
   const list = want ? [want] : ALL;
-  const parts = await Promise.all(list.map(function (c) {
-    return prosBuildOne(env, c).catch(function () { return { centre: c, failed: 1 }; });
-  }));
+  const parts = [];
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    try {
+      const r = await prosBuildOneRetry(env, c);
+      const src0 = r && r.sources && r.sources[0];
+      if (src0) { parts.push(r); try { await prosLastGoodPut(env, c, src0); } catch (e) {} }
+      else parts.push({ centre: c, failed: 1 });
+    } catch (e) {
+      const lg = await prosLastGoodGet(env, c);
+      if (lg && Date.now() - lg.t < PROS_LASTGOOD_MS) {
+        const src = Object.assign({}, lg.src, { stale: 1, staleAt: new Date(lg.t).toISOString() });
+        parts.push({ sources: [src], lastgood: 1 });
+      } else {
+        parts.push({ centre: c, failed: 1 });
+      }
+    }
+  }
   const srcs = [];
   for (let i = 0; i < parts.length; i++) {
     const r1 = parts[i];
