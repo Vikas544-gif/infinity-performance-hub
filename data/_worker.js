@@ -3411,6 +3411,90 @@ async function onRequest(context) {
       return json({ ok: true, v: { range: rng, rows: (rows || []).slice(0, 40) } }, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
+  /* build 248b (31 Dec 10:02): owner-only health check behind the AI checker card on Overview.
+     It compares numbers that come from two different places and reports the difference with the
+     agents behind it. Cached 10 minutes; never throws. */
+  if (fn === "getHealthCheck") {
+    const hcUid = await readSession(context.env, tok);
+    if (!hcUid || !OWNER_ALIAS[hcUid]) return json({ ok: false, error: "No access." }, 200);
+    const hcKey = new Request("https://hub-cache.internal/healthcheck/v3-250b");
+    try {
+      const hitHc = await caches.default.match(hcKey);
+      if (hitHc) { const tHc = await hitHc.text(); return new Response(tHc, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) }); }
+    } catch (e) {}
+    const checks = [];
+    let salesTotal = 0, salesA = {}, salesAN = {};
+    try {
+      const sn = await nativeSalesCached(context.env);
+      Object.keys(sn.sales || {}).forEach(function (k) { salesTotal += sn.sales[k] || 0; });
+      salesA = sn.salesA || {};
+      salesAN = sn.salesAN || {};
+    } catch (e) {}
+    let paidTotal = 0, prosCount = 0, dcTotal = 0, paidA = {};
+    try {
+      const cs = ["Malad", "Navi Mumbai", "Pune", "Thane"];
+      for (let i = 0; i < cs.length; i++) {
+        const pv = await nativeAgentFunnelPros(context.env, { centre: cs[i] });
+        (pv.pros || []).forEach(function (r) {
+          prosCount += r[2] || 0; dcTotal += r[3] || 0;
+          const p = r[7] || 0;
+          if (p) { paidTotal += p; const k = String(r[1] || "").trim().toLowerCase(); paidA[k] = (paidA[k] || 0) + p; }
+        });
+      }
+    } catch (e) {}
+    let leadTotal = 0;
+    try { const lp = await nativeAgentFunnelLead(context.env, {}); leadTotal = (lp.lead || []).reduce(function (a, r) { return a + (r[2] || 0); }, 0); } catch (e) {}
+    const hcNorm = function (x) { return String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); };
+    const salesByName = {};
+    Object.keys(salesA || {}).forEach(function (k) {
+      const nm = hcNorm(salesAN[k]);
+      if (nm) salesByName[nm] = (salesByName[nm] || 0) + (salesA[k] || 0);
+    });
+    const paidN = {};
+    Object.keys(paidA).forEach(function (nm) { const k2 = hcNorm(nm); if (k2) paidN[k2] = (paidN[k2] || 0) + (paidA[nm] || 0); });
+    const diffs = [];
+    Object.keys(paidN).forEach(function (nm) {
+      const p = paidN[nm], sv = salesByName[nm] || 0;
+      if (p > sv) diffs.push({ agent: nm, paid: p, sales: sv, diff: p - sv });
+    });
+    diffs.sort(function (a, b) { return b.diff - a.diff; });
+    checks.push({
+      id: "paid_vs_sales", label: "Prospect paid vs Sales ledger",
+      a: paidTotal, b: salesTotal, diff: paidTotal - salesTotal, ok: paidTotal === salesTotal,
+      note: diffs.length ? (diffs.length + " agents me prospect paid zyada hai") : "dono barabar",
+      detail: diffs.slice(0, 25)
+    });
+    checks.push({
+      id: "lead_total", label: "Lead Book total (Dec)", a: leadTotal, b: leadTotal, diff: 0, ok: leadTotal > 0,
+      note: leadTotal > 0 ? "Lead Book se padha" : "Lead Book khaali/read fail", detail: []
+    });
+    checks.push({
+      id: "prospect_dc", label: "Prospect + DC totals (AGT source)", a: prosCount, b: dcTotal, diff: 0, ok: prosCount > 0,
+      note: prosCount > 0 ? "Prospect sheet se" : "Prospect read fail", detail: []
+    });
+    const bad = checks.filter(function (c) { return !c.ok; }).length;
+    const body = JSON.stringify({ ok: true, v: { at: new Date().toISOString(), allMatch: bad === 0, bad: bad, checks: checks } });
+    try { waitUntil(caches.default.put(hcKey, new Response(body, { headers: { "content-type": "application/json", "cache-control": "max-age=600" } }))); } catch (e) {}
+    return new Response(body, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
+  }
+  if (fn === "__warmProspect") {
+    // build 251b: the Prospect payload is LIVE by rule (60 s cache), so it goes cold after a
+    // minute. The per-minute cron hits this instead of the full __warm, which is too heavy
+    // to run every minute. It only rebuilds and stores the same cache entries the page reads.
+    const okP = String(args[0] || "") === "hubwarm-v1" || String(context.request.headers.get("x-hub-cron") || "") === String(context.env.CRON_SECRET || "x");
+    if (!okP) return json({ ok: false, error: "No access." }, 200);
+    const done = [];
+    const csP = ["", "Malad", "Navi Mumbai", "Pune", "Thane"];
+    for (let pi = 0; pi < csP.length; pi++) {
+      const wantP = csP[pi];
+      try {
+        const textP = await prosPayloadFor(context.env, wantP);
+        await caches.default.put(prosCacheKey(wantP), new Response(JSON.stringify({ t: Date.now(), text: textP }), { headers: { "content-type": "application/json" } }));
+        done.push((wantP || "all") + ":ok");
+      } catch (e) { done.push((wantP || "all") + ":err"); }
+    }
+    return json({ ok: true, v: done }, 200);
+  }
   if (fn === "__aclSeed") {
     const _k0 = String(args[0] || ""), _k1 = String(args[1] || "");
     if (_k0 !== "hubwarm-v1" && _k1 !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
@@ -4652,6 +4736,73 @@ async function onRequest(context) {
         return JSON.stringify({ ok: true, v: await nativeMccPayload(context.env) });
       }, dailyTtlMs("mcc"), "native", waitUntil);
     } catch (e) {}
+  }
+  /* build 239b (31 Dec 09:09): getRunRateConfig and saveRunRateConfig used to go to the old
+     upstream worker, which is gone, so the Overview's Branch Target / Working Days box showed
+     "The server did not answer and there is no saved copy" and could not save either. They are
+     native now: the config lives in the Sheet's Hub Settings under rr:<month>. */
+  if (fn === "getRunRateConfig") {
+    if (!uid) return json({ ok: false, error: "No access." }, 200);
+    let all = {};
+    try { all = await hubSettingsList(context.env); } catch (e) { all = {}; }
+    const cfg = {};
+    Object.keys(all || {}).forEach(function (k) {
+      if (String(k).indexOf("rr:") !== 0) return;
+      try { cfg[String(k).slice(3)] = JSON.parse(all[k]); } catch (e) { cfg[String(k).slice(3)] = null; }
+    });
+    /* build 253b: nothing saved for the month the page is showing -> fall back to the
+       run-rate section of the dashboard sheet's "Dashboard Saved Data" tab, so the box shows
+       the saved Working Days and Branch Targets instead of N/A. Remaining days are left blank
+       because they belong to the month the numbers were saved for; the owner can set them and
+       Save, which writes rr:<month> for the current month. */
+    try {
+      const curMk = new Date(Date.now() + 19800000).toISOString().slice(0, 7);
+      const haveAny = Object.keys(cfg).length > 0;
+      if (!haveAny) {
+        /* build 255b: this sheet read costs 1-2.5 s and the page asks for the config on every
+           load, so the parsed values are cached for 10 minutes (they only change when the owner
+           saves, and a save clears the cache). */
+        const rrKey = new Request("https://hub-cache.internal/rrsheet/v1");
+        try {
+          const hitR = await caches.default.match(rrKey);
+          if (hitR) {
+            const jR = await hitR.json();
+            if (jR && jR.mk && jR.cfg) { cfg[jR.mk] = jR.cfg; }
+          }
+        } catch (e) {}
+        const rows = cfg[curMk] ? [] : await readRange(context.env, SHEET_DASH, "'Dashboard Saved Data'!A100:F150");
+        let t0 = null, b0 = {}, srcMk = null, inSec = false;
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i] || [];
+          const c0 = String(r[0] || "").trim();
+          if (/^2\.\s*RUN-RATE/i.test(c0)) { inSec = true; continue; }
+          if (!inSec) continue;
+          if (/^3\./.test(c0)) break;
+          if (t0 === null && typeof r[0] === "number" && typeof r[1] === "number" && Number(r[1]) > 0 && Number(r[1]) <= 31) {
+            t0 = Number(r[1]);
+            try { srcMk = new Date(Date.UTC(1899, 11, 30) + Math.round(Number(r[0])) * 86400000).toISOString().slice(0, 7); } catch (e) {}
+            continue;
+          }
+          if (c0 && typeof r[1] === "number" && Number(r[1]) > 0) b0[c0] = Number(r[1]);
+        }
+        if (t0 || Object.keys(b0).length) {
+          const bdFirst = curMk + "-01";
+          cfg[curMk] = { t: t0, r: t0, b: b0, bd: bdFirst, carriedFrom: srcMk, carried: 1 };
+          try { waitUntil(caches.default.put(rrKey, new Response(JSON.stringify({ mk: curMk, cfg: cfg[curMk] }), { headers: { "content-type": "application/json" } })).catch(function () {})); } catch (e) {}
+        }
+      }
+    } catch (e) {}
+    return json({ ok: true, v: { cfg: cfg, canEdit: !!OWNER_ALIAS[uid] } }, 200);
+  }
+  if (fn === "saveRunRateConfig") {
+    if (!OWNER_ALIAS[uid]) return json({ ok: false, error: "No access." }, 200);
+    const a1 = (args[1] && typeof args[1] === "object") ? args[1] : {};
+    const mm = String(a1.month || "").trim();
+    if (!mm) return json({ ok: false, error: "month required" }, 200);
+    const payload = { month: mm, t: a1.t === undefined ? null : a1.t, r: a1.r === undefined ? null : a1.r, b: a1.b || {}, bd: a1.bd || null, rev: (Number(a1.rev) || 0) + 1 };
+    const w = await hubSettingsSet(context.env, "rr:" + mm, JSON.stringify(payload));
+    if (!w || !w.ok) return json({ ok: false, error: (w && w.error) || "Sheet save failed" }, 200);
+    return json({ ok: true, v: payload }, 200);
   }
   if (fn === "getProspectData" && context.env.NATIVE_PROS !== "0") {
     const mm0 = String(((args && args[1]) || {}).month || "");

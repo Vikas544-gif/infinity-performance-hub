@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><link rel="preload" as="script" href="/app-core-b256.js?v=278b"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
+<head><link rel="preload" as="script" href="/app-core-b256.js?v=288b"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
 <script>/* google.script.run adapter -> POST /api/rpc */
 (function(){
 var m=location.hash.match(/[#&]t=([^&]+)/);if(m){window.TICKET=m[1];history.replaceState(null,"",location.pathname)}
@@ -37,13 +37,16 @@ function __rpcPump(){
   /* build 100: max 3 reads in flight and 350 ms between starts. The page used to fire
      8-10 at once; that burst is what the edge answered with proxy errors. */
   if(window.__act>=3||!window.__q.length)return;
-  var __w=Math.max(0,350-(Date.now()-(window.__lastStart||0)));
+  /* build 284b: a priority read (the Overview tiles) goes to the front of the queue and skips
+     the 350 ms stagger, so the numbers a user sees first are not stuck behind the page's other reads. */
+  var __prio=!!(window.__q[0]&&window.__q[0].__prio);
+  var __w=__prio?0:Math.max(0,150-(Date.now()-(window.__lastStart||0)));
   if(__w>0){ if(!window.__pumpT){ window.__pumpT=setTimeout(function(){window.__pumpT=0;__rpcPump()},__w);} return; }
   var f=window.__q.shift();window.__act++;window.__lastStart=Date.now();f();
 }
-function __rpcSlot(){return new Promise(function(res){(window.__q=window.__q||[]).push(res);__rpcPump()})}
+function __rpcSlot(prio){return new Promise(function(res){window.__q=window.__q||[];if(prio){res.__prio=1;window.__q.unshift(res)}else{window.__q.push(res)}__rpcPump()})}
 function __rpcDone(){window.__act=Math.max(0,(window.__act||1)-1);__rpcPump()}
-function go(){__rpcSlot().then(function(){var fin=(function(){var d=0;return function(){if(d)return;d=1;__rpcDone()}})();var ac=window.AbortController?new AbortController():null,tm=ac?setTimeout(function(){ac.abort()},60000):0;fetch((function(){/* build 102: the big reads go straight to the data worker - the site worker hop fails on them */var H={getTenureWise:1,getSalesLedger:1,getLeadData:1,getSalesReportData:1,getLedgerAggregates:1,getLedgerAgentAggregates:1,getLeadSales:1,getLeadOverview:1,getAttDcData:1,getDashboardData:1,getDashboardTargets:1,getRunRateConfig:1,getProspectConfig:1,getAgentFunnel:1,getMccData:1,getProspectData:1};return (H[fn]?"https://infinity-performance-hub-data.pages.dev":"")+"/api/rpc?r=";})()+Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fn:fn,args:args}),signal:ac?ac.signal:undefined}).then(function(r){clearTimeout(tm);return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}if(!j){if(tr<2){tr++;fin();setTimeout(go,1500);return}st.f&&st.f({message:"The server did not return data (HTTP "+r.status+"). Press Try again.",transport:1,status:r.status},st.u);return}if(j.ok){stl(fn,j.v);if(st.s){try{st.s(j.v,st.u)}catch(_hx){/* build 257: a UI handler that throws is not a dead session - before this the throw fell into the retry/catch below and logged the user out */try{console.error("[hub] handler "+fn+" threw:",(_hx&&_hx.message)||_hx)}catch(_e2){}}}}else{var _m=String((j&&(j.error||j.e||j.message))||"");var _no=/no access|access denied|forbidden|session/i.test(_m);if(!_no&&tr<1){tr++;fin();setTimeout(go,3000);return}var e=window.hubRpcFailure(fn,j,false);st.f&&st.f(e,st.u)}})}).catch(function(e){clearTimeout(tm);if(tr<2){tr++;fin();setTimeout(go,1500);return}st.f&&st.f({message:"The server did not answer in time. Check the connection, then press Try again.",transport:1},st.u)}).then(fin,fin)})}go()}
+function go(){__rpcSlot(fn==="getDashboardData"||fn==="getSalesLedger"||fn==="getDashboardTargets"||fn==="getLeadConfig").then(function(){var fin=(function(){var d=0;return function(){if(d)return;d=1;__rpcDone()}})();if(/[?&]dbg=1/.test(location.search)){try{window.__rpcLog=window.__rpcLog||[];var __e={fn:fn,t0:Math.round(performance.now())};window.__rpcLog.push(__e);var __f0=fin;fin=function(){if(!__e.ms)__e.ms=Math.round(performance.now())-__e.t0;__f0()}}catch(_de){}}var ac=window.AbortController?new AbortController():null,tm=ac?setTimeout(function(){ac.abort()},60000):0;fetch((function(){/* build 102: the big reads go straight to the data worker - the site worker hop fails on them */var H={getTenureWise:1,getSalesLedger:1,getLeadData:1,getSalesReportData:1,getLedgerAggregates:1,getLedgerAgentAggregates:1,getLeadSales:1,getLeadOverview:1,getAttDcData:1,getDashboardData:1,getDashboardTargets:1,getRunRateConfig:1,getProspectConfig:1,getAgentFunnel:1,getMccData:1,getProspectData:1};return (H[fn]?"https://infinity-performance-hub-data.pages.dev":"")+"/api/rpc?r=";})()+Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fn:fn,args:args}),signal:ac?ac.signal:undefined}).then(function(r){clearTimeout(tm);return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}if(!j){if(tr<2){tr++;fin();setTimeout(go,1500);return}st.f&&st.f({message:"The server did not return data (HTTP "+r.status+"). Press Try again.",transport:1,status:r.status},st.u);return}if(j.ok){stl(fn,j.v);if(st.s){try{st.s(j.v,st.u)}catch(_hx){/* build 257: a UI handler that throws is not a dead session - before this the throw fell into the retry/catch below and logged the user out */try{console.error("[hub] handler "+fn+" threw:",(_hx&&_hx.message)||_hx)}catch(_e2){}}}}else{var _m=String((j&&(j.error||j.e||j.message))||"");var _no=/no access|access denied|forbidden|session/i.test(_m);if(!_no&&tr<1){tr++;fin();setTimeout(go,3000);return}var e=window.hubRpcFailure(fn,j,false);st.f&&st.f(e,st.u)}})}).catch(function(e){clearTimeout(tm);if(tr<2){tr++;fin();setTimeout(go,1500);return}st.f&&st.f({message:"The server did not answer in time. Check the connection, then press Try again.",transport:1},st.u)}).then(fin,fin)})}go()}
 function chain(){var st={},o={},px;
  o.withSuccessHandler=function(f){st.s=f;return px};o.withFailureHandler=function(f){st.f=f;return px};o.withUserObject=function(u){st.u=u;return px};
  px=new Proxy(o,{get:function(t,n){if(n in t)return t[n];return function(){call(n,[].slice.call(arguments),st)}}});return px}
@@ -278,7 +281,7 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
 </section>
 </div>
 </main>
-<script src="/app-core-b256.js?v=278b"></script>
+<script src="/app-core-b256.js?v=288b"></script>
 <style>#acp table{table-layout:fixed;width:100%}#acp th:nth-child(1),#acp td:nth-child(1){width:24%}#acp th:nth-child(2),#acp td:nth-child(2){width:14%}#acp th:nth-child(4),#acp td:nth-child(4){width:9%}#acp th:nth-child(5),#acp td:nth-child(5){width:12%}#acp td,#acp th{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left!important;position:static}#acp td:nth-child(5) button{display:block;margin:0 0 4px 0;width:100%}</style>
 <style>
 #acp{--acc1:#7c3aed;--acc2:#2563eb}
@@ -1144,7 +1147,7 @@ window.__agePaint=beat;beat();
   var tk="";try{tk=sessionStorage.getItem("ap.tok")||""}catch(e){}
   if(!tk)return;
   sessionStorage.setItem("ap.pw","1");
-  setTimeout(function(){try{var bc=String((document.body&&document.body.className)||"");if(bc.indexOf("mccEst")>=0||bc.indexOf("prosOn")>=0||bc.indexOf("mccOn")>=0)return;fetch("/api/rpc",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fn:"getProspectData",args:[tk,{month:"2026-12"}]})}).then(function(r){return r.text()}).catch(function(){})}catch(e){}},1500);
+  setTimeout(function(){try{var bc=String((document.body&&document.body.className)||"");if(bc.indexOf("mccEst")>=0||bc.indexOf("prosOn")>=0||bc.indexOf("mccOn")>=0)return;fetch("https://infinity-performance-hub-data.pages.dev/api/rpc",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fn:"getProspectData",args:[tk,{month:"2026-12"}]})}).then(function(r){return r.text()}).catch(function(){})}catch(e){}},8000);
  }catch(e){}
 })();
 </script>
@@ -1153,6 +1156,71 @@ window.__agePaint=beat;beat();
 
 <script src="/lasttab.js?v=4" defer></script>
 <script src="/hubsettings.js?v=5" defer></script>
+<script>/* build 281b (31 Dec): AI checker card - owner only, Overview only.
+   The server (getHealthCheck) answers only for the owner; anyone else gets an error and the card stays hidden.
+   Any failure here is swallowed so the page itself never breaks. */
+(function(){
+  var API='https://infinity-performance-hub-data.pages.dev/api/rpc';
+  var last=null, busy=false;
+  function tok(){ try{ return sessionStorage.getItem('ap.tok')||''; }catch(e){ return ''; } }
+  function onOverview(){
+    try{
+      if(typeof pageTitle==='function' && pageTitle()!=='Overview') return false;
+      var b=document.body.className||'';
+      if(/prosOn|agtOn|mccOn|estOn|lrpOn/.test(b)) return false;
+      var x=document.getElementById('ovx')||document.getElementById('ovnew');
+      return !!(x && x.getBoundingClientRect().height>0);
+    }catch(e){ return false; }
+  }
+  function host(){
+    return document.getElementById('ovx') || document.getElementById('ovnew');
+  }
+  function paint(v){
+    if(!onOverview()) return;
+    var k=host(); if(!k) return;
+    var d=document.getElementById('hcCard');
+    if(!d){
+      d=document.createElement('div'); d.id='hcCard'; d.className='cd';
+      d.style.cssText='margin:0 0 14px;padding:12px 16px;font-size:13px;line-height:1.55';
+      k.insertBefore(d, k.firstChild);
+    }
+    var when='';
+    try{ when=new Date(v.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}); }catch(e){}
+    var h='';
+    if(v.allMatch){
+      h='<div><b style="color:#0f9d58">\u2713 Sab match</b> <span class="note">\u00b7 last checked '+when+'</span></div>';
+      h+='<div class="note" style="margin-top:4px">'+v.checks.map(function(c){return c.label+' \u2713';}).join(' \u00b7 ')+'</div>';
+    } else {
+      h='<div><b style="color:#b3261e">'+v.bad+' check match nahi</b> <span class="note">\u00b7 last checked '+when+'</span></div>';
+      v.checks.forEach(function(c){
+        var col=c.ok?'#0f9d58':'#b3261e';
+        h+='<div style="margin-top:6px"><span style="color:'+col+'">'+(c.ok?'\u2713':'\u00d7')+'</span> '+c.label+': <b>'+c.a+'</b>'+(c.ok?'':' vs <b>'+c.b+'</b> (farak '+c.diff+')')+' <span class="note">\u00b7 '+c.note+'</span>';
+        if(c.detail&&c.detail.length) h+=' <a href="#" data-hc="'+c.id+'" style="color:#5b3df5">detail</a>';
+        h+='</div>';
+        if(c.detail&&c.detail.length){
+          h+='<div id="hc_'+c.id+'" style="display:none;margin:6px 0 0 18px">'+c.detail.map(function(x){return x.agent+' \u2014 paid '+x.paid+', sales '+x.sales;}).join('<br>')+'</div>';
+        }
+      });
+    }
+    d.innerHTML=h;
+    var as=d.querySelectorAll('a[data-hc]');
+    for(var i=0;i<as.length;i++){ (function(a){ a.onclick=function(e){ e.preventDefault(); var t=document.getElementById('hc_'+a.getAttribute('data-hc')); if(t) t.style.display=(t.style.display==='none'?'block':'none'); }; })(as[i]); }
+  }
+  function run(){
+    try{
+      if(busy||!onOverview()||!tok()) return;
+      busy=true;
+      fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fn:'getHealthCheck',args:[tok()]})})
+        .then(function(r){return r.json()})
+        .then(function(j){ busy=false; if(j&&j.ok&&j.v){ last=j.v; paint(j.v); } })
+        .catch(function(){ busy=false; });
+    }catch(e){ busy=false; }
+  }
+  setInterval(run, 20000);
+  document.addEventListener('click', function(){ setTimeout(run, 1200); }, true);
+  setTimeout(run, 6000);
+})();
+</script>
 </body>
 </html>
 
