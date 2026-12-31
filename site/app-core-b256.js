@@ -14,6 +14,14 @@
   'background-size:400% 100%;animation:hubsk 1.25s ease-in-out infinite}'+
   '#welcome::after{content:"";display:block;height:44px;width:60%;border-radius:12px;margin:0 0 10px;'+
   'background:linear-gradient(90deg,rgba(140,140,160,.16) 25%,rgba(140,140,160,.30) 37%,rgba(140,140,160,.16) 63%);'+
+  'background-size:400% 100%;animation:hubsk 1.25s ease-in-out infinite}'+
+  /* build 307: every page container that is still empty shows the same shimmer. CSS only - nothing is
+     added to the DOM, so the app replaces the empty box with its own content as usual. */
+  'section.mn .cd:empty::after,section.mn .mbx:empty::after,section.mn .kps:empty::after,'+
+  'section.mn .kpi:empty::after,section.mn .card:empty::after,section.mn .tbl:empty::after,'+
+  'section.mn .etable:empty::after,section.mn .gwrap:empty::after,section.mn .ch:empty::after{'+
+  'content:"";display:block;height:76px;border-radius:10px;margin:2px 0;'+
+  'background:linear-gradient(90deg,rgba(140,140,160,.16) 25%,rgba(140,140,160,.30) 37%,rgba(140,140,160,.16) 63%);'+
   'background-size:400% 100%;animation:hubsk 1.25s ease-in-out infinite}';
  var st=document.createElement('style');st.id='hubskCSS';st.textContent=CSS;
  (document.head||document.documentElement).appendChild(st);
@@ -524,7 +532,7 @@ function RDPBox(box,ce){
   if(DP.timer){clearTimeout(DP.timer);DP.timer=null}
   DP.polls=(DP.polls||0)+1;
   if(DP.polls<30)DP.timer=setTimeout(function(){DP.timer=null;try{if(box&&box.isConnected)RDPBox(box,ce)}catch(e){}},1500);
-  box.innerHTML='<div class="mnote">Reading the Sales Report sheet for the day pattern...</div>';return;
+  box.innerHTML='<div class="mnote"><span class="hubsk w70"></span><span class="hubsk w50" style="margin-top:6px"></span></div>';return;
  }
  DP.polls=0;
  var A0=dpAll();DP.nm=(A0&&A0.months)?A0.months.length:1;
@@ -1629,8 +1637,8 @@ function dayHtml(d,td){ensurePv(d,td);d=dayData(d,td);var rg=dayR(td),sel=rg[0],
   +(bad.length?'<p class="note"><b>Incomplete: '+esc(bad.join(", "))+' not loaded.</b> Counts cover loaded centres only.</p>':'')
   +'<p class="note">Committed = prospects with '+(one?'this':'an')+' Expected Payment Date'+(one?'':' in this range')+' ('+MN2[+d.month.slice(5)-1]+' '+d.month.slice(0,4)+(d.prevMonth?' + earlier dates from '+MN2[+d.prevMonth.slice(5)-1]+' '+d.prevMonth.slice(0,4):'')+(d.loadingPrev?' (loading earlier month...)':'')+', '+(f?esc(f):'all centres')+', inactive included). Paid = those marked Paid. Chips show paid / committed per centre, then Interested (Lead Status Interested or Paid) and how many of them are Paid.</p></div>'}
 function skelHtml(td){var MNM=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],lab=td.slice(8)+" "+MNM[+td.slice(5,7)-1],cs=["Malad","Navi Mumbai","Pune","Thane"];
- return '<div class="cd tsc dr"><h2>Today\'s sales by centre &middot; '+esc(lab)+'</h2><div class="uk" style="margin-bottom:6px">'+cs.map(function(c){return'<div class="k2"><b>\u2026</b><span>\ud83c\udfe2 '+esc(c)+'</span></div>'}).join("")+'<div class="k2 tot"><b>\u2026</b><span>\ud83d\udcb0 Total sales today</span></div></div><p class="note">Reading today\'s sales\u2026</p></div>'
- +'<div class="cd drp"><h2>Day report &middot; '+esc(lab)+' (today)</h2><div class="uk">'+["Committed","Interested","Paid (sales)","Pending interested","Still pending"].map(function(c){return'<div class="k2"><b>\u2026</b><span>'+esc(c)+'</span></div>'}).join("")+'</div><p class="note">Reading today\'s day report\u2026</p></div>'}
+ return '<div class="cd tsc dr"><h2>Today\'s sales by centre &middot; '+esc(lab)+'</h2><div class="uk" style="margin-bottom:6px">'+cs.map(function(c){return'<div class="k2"><b><span class="hubsk tall"></span></b><span>\ud83c\udfe2 '+esc(c)+'</span></div>'}).join("")+'<div class="k2 tot"><b><span class="hubsk tall"></span></b><span>\ud83d\udcb0 Total sales today</span></div></div><p class="note"><span class="hubsk w70"></span></p></div>'
+ +'<div class="cd drp"><h2>Day report &middot; '+esc(lab)+' (today)</h2><div class="uk">'+["Committed","Interested","Paid (sales)","Pending interested","Still pending"].map(function(c){return'<div class="k2"><b><span class="hubsk tall"></span></b><span>'+esc(c)+'</span></div>'}).join("")+'</div><p class="note">Reading today\'s day report\u2026</p></div>'}
 function paint(){var g=document.querySelector("#s"+oi+" .g");if(!g)return;var h=document.getElementById("ovts");
  if(C.cfg===false||!window.__tscHtml){if(h)h.remove();C.html="";return}
  var tdN=new Date(Date.now()+19800000).toISOString().slice(0,10);
@@ -3971,15 +3979,20 @@ function eSirSum(M,X,dated){
  function row(icon,txt){return '<div style="display:flex;gap:12px;align-items:flex-start;padding:15px 2px;border-bottom:1px dashed var(--line)"><span style="flex:none;width:24px;font-size:1.05rem;line-height:1.35">'+icon+'</span><span style="font-size:1.02rem;line-height:1.5">'+txt+'</span></div>'}
  var head='<div class="mbx" style="padding:0"><div style="padding:20px 22px 6px"><h3 style="margin:0;font-size:1.15rem">\ud83e\uddfe Sir Summary</h3><div class="esub" style="margin:6px 0 0;font-size:.86rem">What happened, where the gap is, and what to do about it - in plain words.</div></div>';
  if(!dated||!M||!M.win||!M.win.month){
-  var _sl=0,_ags={};try{ledRows().forEach(function(r){if(r.m===EST.mon){_sl++;if(r.ag)_ags[r.ag]=1}})}catch(e){}
+  var _sl=0,_ags={},_ledReady=false;try{_ledReady=!!LED.data;ledRows().forEach(function(r){if(r.m===EST.mon){_sl++;if(r.ag)_ags[r.ag]=1}})}catch(e){}
   var _dcReady=false,_dc=0;try{_dcReady=!!LED.dc;var _N=dcNorm(),_dcm=_N.raw[EST.mon]||{};Object.keys(_dcm).forEach(function(c){_dc+=_dcm[c]||0})}catch(e){}
-  if(!_dcReady){try{if(!window.__smR){window.__smR=setTimeout(function(){window.__smR=0;try{renderEst()}catch(e){}},1500)}}catch(e){}}
+  if(!_dcReady||!_ledReady){
+    /* build 308: ask for the DC sheet here and keep re-rendering until it lands. One retry was not
+       enough - the block sat on the shimmer until the DC tab was opened by hand. */
+    try{if(!window.__estAutoLed){window.__estAutoLed=1;setTimeout(function(){try{ledLoad()}catch(e){}},200)}}catch(e){}
+    try{window.__smTries=window.__smTries||0;if(window.__smTries<8&&!window.__smR){window.__smTries++;window.__smR=setTimeout(function(){window.__smR=0;try{renderEst()}catch(e){}},1600)}}catch(e){}
+  } else { window.__smTries=0; }
   var _est='<div style="padding:8px 22px 22px"><div style="font-size:1rem;line-height:1.5">Estimated from your Sales Report and DC sheet - the report files for '+esc(eMonName(EST.mon))+' are not here yet.</div>'
    +'<div class="gt4" style="margin-top:12px">'
-   +'<div class="gw" style="--c:var(--p4)"><div class="big">'+_sl+'</div><div class="t">Sales paid</div><div class="a">Sales Report sheet</div></div>'
+   +'<div class="gw" style="--c:var(--p4)"><div class="big">'+(_ledReady?fn0(_sl):'<span class="hubsk tall"></span>')+'</div><div class="t">Sales paid</div><div class="a">Sales Report sheet</div></div>'
    +'<div class="gw" style="--c:var(--p8)"><div class="big">'+(_dcReady?fn0(_dc):'<span class="hubsk tall"></span>')+'</div><div class="t">DC done</div><div class="a">DC sheet</div></div>'
    +'<div class="gw" style="--c:var(--p6)"><div class="big">'+(_dcReady?fn0(_dc-_sl):'<span class="hubsk tall"></span>')+'</div><div class="t">DC without a sale</div><div class="a">DC sheet minus Sales Report</div></div>'
-   +'<div class="gw" style="--c:var(--p2)"><div class="big">'+Object.keys(_ags).length+'</div><div class="t">Agents with a sale</div><div class="a">Sales Report sheet</div></div>'
+   +'<div class="gw" style="--c:var(--p2)"><div class="big">'+(_ledReady?fn0(Object.keys(_ags).length):'<span class="hubsk tall"></span>')+'</div><div class="t">Agents with a sale</div><div class="a">Sales Report sheet</div></div>'
    +'</div><div class="mnote">Estimated - not from the report files. Drop this month\'s report files once on the 360 Report page and this block switches to the exact funnel.</div></div>'
   return head+_est+'</div>'}
  var mo=M.win.month, act=Math.round(mo.act), exp=mo.exp, gap=mo.gap, ahead=gap>=-0.5;
