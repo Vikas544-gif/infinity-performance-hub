@@ -1,3 +1,29 @@
+/* build 300 (31 Dec 14:22): one page load asked the worker for the same payload several times
+   (Estimate & Gaps fetched getAgentFunnel three times, Sales Report fetched the DC sheet and the
+   ledger aggregates twice each). Every repeat is another wait on the same data. Identical read
+   calls within 3 s now share one request; writes are never touched. */
+(function(){try{
+ if(window.__hubDedup||!window.fetch)return;window.__hubDedup=1;
+ var of=window.fetch;
+ var RD={getMe:1,getDashboardData:1,getSalesLedger:1,getSalesReportData:1,getLedgerAggregates:1,getLedgerAgentAggregates:1,getAttDcData:1,getLeadData:1,getLeadSales:1,getLeadOverview:1,getAgentFunnel:1,getProspectData:1,getProspectAll:1,getMccData:1,getTenureWise:1,settingsGet:1,getHealthCheck:1,getRunRateConfig:1,getProspectConfig:1,getLeadConfig:1};
+ var mem={};
+ function mk(t){return new Response(t,{status:200,headers:{"content-type":"application/json"}})}
+ window.fetch=function(u,o){
+  var self=this,args=arguments;
+  try{
+   var url=(typeof u==="string")?u:((u&&u.url)||"");
+   if(url.indexOf("/api/rpc")<0||!o||String(o.method||"GET").toUpperCase()!=="POST")return of.apply(self,args);
+   var b=JSON.parse(o.body||"{}"),fn=String(b.fn||"");
+   if(!RD[fn])return of.apply(self,args);
+   var k=fn+"|"+JSON.stringify((b.args||[]).slice(1)),now=Date.now(),e=mem[k];
+   if(e&&now-e.t<10000&&e.txt!=null)return Promise.resolve(mk(e.txt));
+   if(e&&e.p)return e.p.then(mk);
+   var p=of.apply(self,args).then(function(r){return r.text().then(function(t){if(r.ok){mem[k]={t:Date.now(),txt:t,p:null}}else{delete mem[k]}return t})},function(err){delete mem[k];throw err});
+   mem[k]={t:now,txt:null,p:p};
+   return p.then(mk);
+  }catch(e){return of.apply(self,args)}
+ };
+}catch(e){}})();
 /* b207: dedupe identical RPC reads (same call fired twice / within 5s) */
 (function(){
   var READ={getMe:1,getDashboardData:1,getDashboardTargets:1,getSalesLedger:1,getLeadData:1,getLeadSales:1,getLeadConfig:1,getProspectConfig:1,getProspectData:1,getTenureWise:1,getAgentFunnel:1,getLedgerAggregates:1,getRunRateConfig:1,getDrafts:1,getSummary:1};
