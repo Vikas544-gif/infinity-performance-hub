@@ -3429,7 +3429,7 @@ async function onRequest(context) {
   if (fn === "getHealthCheck") {
     const hcUid = await readSession(context.env, tok);
     if (!hcUid || !OWNER_ALIAS[hcUid]) return json({ ok: false, error: "No access." }, 200);
-    const hcKey = new Request("https://hub-cache.internal/healthcheck/v4-259b");
+    const hcKey = new Request("https://hub-cache.internal/healthcheck/v6-265b");
     try {
       const hitHc = await caches.default.match(hcKey);
       if (hitHc) { const tHc = await hitHc.text(); return new Response(tHc, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) }); }
@@ -3481,7 +3481,7 @@ async function onRequest(context) {
     });
     diffs.sort(function (a, b) { return b.diff - a.diff; });
     checks.push({
-      id: "paid_vs_sales", label: "Prospect paid vs Sales ledger",
+      id: "paid_vs_sales", kind: "data", label: "Prospect paid vs Sales ledger",
       a: paidTotal, b: salesTotal, diff: paidTotal - salesTotal, ok: paidTotal === salesTotal,
       note: diffs.length ? (diffs.length + " agents me paid > sales · prospect sheet " + paidTotal + " vs ledger " + salesTotal) : "dono barabar",
       detail: diffs.slice(0, 25)
@@ -3496,9 +3496,13 @@ async function onRequest(context) {
       note: centresRead === 4 ? ("4/4 centre padhe · leads " + leadsTotal) : (centresRead + "/4 centre padhe"),
       detail: []
     });
-    const bad = checks.filter(function (c) { return !c.ok; }).length;
+    /* build 263b (31 Dec): a difference between the Prospect sheet and the Sales File is a data-entry
+       gap, not a broken page. It is reported (amber) but it does not make the page "not matching". */
+    const bad = checks.filter(function (c) { return !c.ok && c.kind !== "data"; }).length;
     const body = JSON.stringify({ ok: true, v: { at: new Date().toISOString(), allMatch: bad === 0, bad: bad, checks: checks } });
-    try { waitUntil(caches.default.put(hcKey, new Response(body, { headers: { "content-type": "application/json", "cache-control": "max-age=600" } }))); } catch (e) {}
+    /* build 265b (31 Dec): never cache a run where a centre failed - a partial result would sit in
+       the cache for ten minutes and the card would keep showing it after the sheets recovered. */
+    if (centresRead === 4) { try { waitUntil(caches.default.put(hcKey, new Response(body, { headers: { "content-type": "application/json", "cache-control": "max-age=600" } }))); } catch (e) {} }
     return new Response(body, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
   }
   if (fn === "__warmProspect") {

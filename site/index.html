@@ -1189,12 +1189,14 @@ window.__agePaint=beat;beat();
     var h='';
     if(v.allMatch){
       h='<div><b style="color:#0f9d58">\u2713 Sab match</b> <span class="note">\u00b7 last checked '+when+'</span></div>';
-      h+='<div class="note" style="margin-top:4px">'+v.checks.map(function(c){return c.label+' \u2713';}).join(' \u00b7 ')+'</div>';
+      var _dn=v.checks.filter(function(c){return !c.ok&&c.kind==='data'}).length;if(_dn)h='<div><b style="color:#0f9d58">\u2713 Sab match</b> <span style="color:#b45309">\u00b7 '+_dn+' data note</span> <span class="note">\u00b7 last checked '+when+'</span></div>';h+='<div class="note" style="margin-top:4px">'+v.checks.map(function(c){return c.label+(c.ok?' \u2713':(c.kind==='data'?' \u26a0':''));}).join(' \u00b7 ')+'</div>';
     } else {
       h='<div><b style="color:#b3261e">'+v.bad+' check match nahi</b> <span class="note">\u00b7 last checked '+when+'</span></div>';
       v.checks.forEach(function(c){
-        var col=c.ok?'#0f9d58':'#b3261e';
-        h+='<div style="margin-top:6px"><span style="color:'+col+'">'+(c.ok?'\u2713':'\u00d7')+'</span> '+c.label+': <b>'+c.a+'</b>'+(c.ok?'':' vs <b>'+c.b+'</b> (farak '+c.diff+')')+' <span class="note">\u00b7 '+c.note+'</span>';
+        /* build 296b (31 Dec): a data-entry gap between two sheets is amber, not red - it is not a page fault. */
+        var col=c.ok?'#0f9d58':(c.kind==='data'?'#b45309':'#b3261e');
+        var mark=c.ok?'\u2713':(c.kind==='data'?'\u26a0':'\u00d7');
+        h+='<div style="margin-top:6px"><span style="color:'+col+'">'+mark+'</span> '+c.label+': <b>'+c.a+'</b>'+(c.ok?'':' vs <b>'+c.b+'</b> (farak '+c.diff+')')+' <span class="note">\u00b7 '+c.note+'</span>';
         if(c.detail&&c.detail.length) h+=' <a href="#" data-hc="'+c.id+'" style="color:#5b3df5">detail</a>';
         h+='</div>';
         if(c.detail&&c.detail.length){
