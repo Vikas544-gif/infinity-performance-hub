@@ -1290,7 +1290,12 @@ async function staleServe(env, key, builder, ttlMs, tag, wait) {
     // request path they read Sheets together, blew the proxy timeout and took the whole
     // page down. Only one refresh runs at a time now; everything else serves its copy.
     const locked = Date.now() < LG_LOCK_UNTIL;
-    if (ageMs > ttl * 3 && !locked) {
+    /* build 275 (31 Dec 14:26): a copy older than 3x the TTL used to make the request WAIT for a
+       fresh sheet read - Lead Report 6.3 s, Tenure Wise 3.3 s, 360 Report 12.7 s, every time that
+       age was crossed. Up to six hours old the copy is now served at once and the refresh runs
+       behind the page; only a copy older than six hours is worth making the page wait for. */
+    const HARD_AGE_MS = 6 * 3600 * 1000;
+    if (ageMs > ttl * 3 && !locked && ageMs > HARD_AGE_MS) {
       LG_LOCK_UNTIL = Date.now() + 12000;
       try {
         const okFresh = await lgRefresh(env, key, builder, rec.h, rec.text);
@@ -1299,6 +1304,10 @@ async function staleServe(env, key, builder, ttlMs, tag, wait) {
           if (rec3) return out(withAge(rec3.text, 0), tag || "native");
         }
       } finally { LG_LOCK_UNTIL = 0; }
+    } else if (ageMs > ttl * 3 && !locked) {
+      LG_LOCK_UNTIL = Date.now() + 12000;
+      const job = (async () => { try { await lgRefresh(env, key, builder, rec.h, rec.text); } finally { LG_LOCK_UNTIL = 0; } })();
+      if (typeof wait === "function") { try { wait(job); } catch (e) {} }
     } else if (ageMs > ttl * 3 && locked) {
       if (typeof wait === "function") wait((async () => { await lgRefresh(env, key, builder, rec.h, rec.text); })());
     } else if (ageMs > ttl && typeof wait === "function") {
