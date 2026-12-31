@@ -3023,6 +3023,59 @@ async function acl2Get(env, uid) {
   return { ok: true, v: { acl2: merged, me: { pages: me.pages, centres: me.centres, tl: !!me.tl } } };
 }
 
+/* build 268 (31 Dec 12:25): aclList answered here. The Access Control page still calls
+   aclList - it used to be the old Apps Script's own function - and since the old worker
+   is gone the call fell through to the snapshot path and came back as "Live read is
+   failing - the sheet did not answer". The list is now built from the ACL Sheet (one
+   cached read, the same 60 s edge cache and KV last-good that sign-in uses) laid over the
+   KV acl2 records, so a slow sheet still answers with the last good list. Never an empty
+   array: an empty list would show the owner "0 logins" while every login still works. */
+function aclEntryOf(k, rec) {
+  const r = rec || {};
+  const cent = (r.centres === "all" || r.centre === "all") ? "all" : (Array.isArray(r.centres) ? r.centres.slice() : (r.centre ? [String(r.centre)] : []));
+  return {
+    email: k,
+    centre: cent === "all" ? "all" : cent.join(", "),
+    centres: cent,
+    pages: Array.isArray(r.pages) ? r.pages.slice() : [],
+    pageCentres: (r.pageCentres && typeof r.pageCentres === "object") ? r.pageCentres : {},
+    tl: !!r.tl,
+    canEdit: !!r.canEdit,
+    label: r.label || k
+  };
+}
+async function aclListNative(env) {
+  const out = {};
+  let src = "kv";
+  let sh = null;
+  try { sh = await aclSheetList(env, false); } catch (e) { sh = null; }
+  if (sh && Object.keys(sh).length) {
+    src = "sheet";
+    Object.keys(sh).forEach(function (k) {
+      const s = sh[k] || {};
+      if (s.active === false) return;
+      out[k] = aclEntryOf(k, {
+        centres: (s.centre === "all" || !s.centre) ? "all" : [s.centre],
+        pages: s.pages, pageCentres: s.pageCentres, tl: s.tl, canEdit: s.canEdit, label: k
+      });
+    });
+  }
+  try {
+    const a2 = await acl2Map(env);
+    Object.keys(a2.users || {}).forEach(function (k) {
+      if (out[k]) return;
+      const e = aclEntryOf(k, a2.users[k]);
+      e.native = true;
+      out[k] = e;
+    });
+  } catch (e) {}
+  const entries = Object.keys(out).sort().map(function (k) { return out[k]; });
+  if (!entries.length) {
+    return { ok: false, error: "Access list could not be read - the sheet did not answer and no last good copy is stored. Refresh in a minute.", v: { entries: [], count: 0, source: src } };
+  }
+  return { ok: true, entries: entries, v: { entries: entries, count: entries.length, source: src, at: new Date().toISOString() } };
+}
+
 // Write, then read back what is actually stored. The old aclSet reported success
 // while KV writes were capped, so this returns the stored copy, not an ack.
 
@@ -5164,6 +5217,13 @@ async function onRequest(context) {
       const w = await hubSettingsSet(context.env, key, val);
       if (!w.ok) return json({ ok: false, error: "Save failed: " + w.error }, 200);
       return json({ ok: true, v: { key: key, value: val } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+  if (fn === "aclList") {
+    try {
+      const meL = await meFor2(context.env, uid);
+      if (!meL || (!meL.owner && !meL.canEdit)) return json({ ok: false, error: "No access." }, 200);
+      return json(await aclListNative(context.env), 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
   if (fn === "acl2Get") {
