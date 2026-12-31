@@ -1745,7 +1745,8 @@ async function nativeAgentFunnelPros(env, a) {
       if (gt) {
         const gv = function (ix) { return ix >= 0 ? NUM((gt.c || [])[ix]) : 0; };
         const sub = function (ix) { let x = 0; for (let i = 0; i < inRows.length; i++) { x += ix >= 0 ? NUM((inRows[i].c || [])[ix]) : 0; } return x; };
-        totals = { com: gv(ci2) - sub(ci2), mtd: gv(mi2) - sub(mi2), dc: gv(di2) - sub(di2), leads: gv(li2) - sub(li2) };
+        /* build 256b (31 Dec): AGT tiles now use the sheet's own grand-total row, the same rule the Prospect page tiles use (inactive counselors are no longer subtracted from the totals; they stay out of the per-agent ranking). The two pages must never disagree. */
+        totals = { com: gv(ci2), mtd: gv(mi2), dc: gv(di2), leads: gv(li2) };
       }
     }
   } catch (e) { totals = null; }
