@@ -1416,8 +1416,19 @@ const MONF = ["January", "February", "March", "April", "May", "June", "July", "A
 // byte-identical to the old worker's for every month already on the page.
 const ATT_DAYKEY_SWITCH = Date.UTC(2026, 4, 1);
 function attOff(v) {
-  const s = String(v === undefined || v === null ? "" : v).trim();
-  return s === "Airoli" ? "Navi Mumbai" : s;
+  const raw = String(v === undefined || v === null ? "" : v).trim();
+  /* build 261b (31 Dec): the DC sheet has near-duplicate centre names - "Navi mumbai" next to
+     "Navi Mumbai", and stray "#N/A" rows. They showed up as extra centres on Estimate & Gaps and
+     360 (a "#N/A ()" row with 1 DC). Normalise the case and drop sheet errors here, once. */
+  if (!raw || raw.charAt(0) === "#") return "";
+  const s = raw.replace(/\s+/g, " ");
+  const k = s.toLowerCase();
+  if (k === "airoli" || k === "navi mumbai") return "Navi Mumbai";
+  if (k === "malad") return "Malad";
+  if (k === "pune") return "Pune";
+  if (k === "thane") return "Thane";
+  if (k === "nariman point") return "Nariman Point";
+  return s;
 }
 function attMonthKey(d) { return MON3[d.getUTCMonth()] + " " + d.getUTCFullYear(); }
 function attDayKey(d, old) {
@@ -3250,7 +3261,7 @@ async function onRequest(context) {
     // Build 129: the stale-serve copies live under their own keys (lg/<key> in the
     // Cache API, lg:<key> in KV, plus this isolate's memory). Without this the button
     // cleared the old caches but the page kept serving the same copy.
-    const lgKeys = ["ledger", "lagg", "laagg", "sales2", "lov2", "attdc"];
+    const lgKeys = ["ledger", "lagg", "laagg", "sales2", "lov2", "attdc2"];
     for (let i = 0; i < lgKeys.length; i++) {
       const k = lgKeys[i];
       try { await caches.default.delete(ckey("lg/" + k)); } catch (e) {}
@@ -3630,7 +3641,7 @@ async function onRequest(context) {
         ["natlead", function () { return nativeLeadCached(context.env); }],
         ["natsales", function () { return nativeSalesCached(context.env); }],
         ["natlov", function () { return nativeOverviewCached(context.env); }],
-        ["attdc", function () { return nativeAttDcText(context.env); }],
+        ["attdc2", function () { return nativeAttDcText(context.env); }],
         ["ledger", function () { return nativeSalesLedger(context.env); }],
         ["lagg", function () { return nativeLedgerAgg(context.env); }],
         ["sales2", function () { return nativeSalesCached2(context.env); }],
@@ -4666,7 +4677,7 @@ async function onRequest(context) {
   // page it is on, then answer normally (the producer rebuilds once).
   const FORCE = !!(args[1] && typeof args[1] === "object" && args[1].force);
   if (FORCE) {
-    const keys = ["mcc", "ledger", "lagg", "laagg", "sales2", "attdc", "lov2"];
+    const keys = ["mcc", "ledger", "lagg", "laagg", "sales2", "attdc2", "lov2"];
     for (const k of keys) {
       try { await caches.default.delete(ckey("lg/" + k)); } catch (e) {}
       try { await context.env.KV.delete("lg:" + k); } catch (e) {}
@@ -5213,7 +5224,7 @@ async function onRequest(context) {
   // once and refresh behind it, exactly like the ledger.
   if (fn === "getAttDcData" && context.env.NATIVE_ATT !== "0") {
     try {
-      return await staleServe(context.env, "attdc", function () { return nativeAttDcText(context.env); }, dailyTtlMs("attdc"), "native", waitUntil);
+      return await staleServe(context.env, "attdc2", function () { return nativeAttDcText(context.env); }, dailyTtlMs("attdc2"), "native", waitUntil);
     } catch (e) {
       // fall through to the native/upstream path below
     }

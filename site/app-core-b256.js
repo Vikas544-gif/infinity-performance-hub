@@ -3597,7 +3597,7 @@ function isoOf(s){s=String(s||"").trim();
  var d=+p[0],mo=MONI[String(p[1]).slice(0,3).toLowerCase()],y=+p[2];
  if(!mo||!d||!y)return"";if(y<100)y+=2000;
  return y+"-"+("0"+mo).slice(-2)+"-"+("0"+d).slice(-2)}
-function ceNorm(s){s=String(s||"").trim();if(s.toLowerCase()==="airoli")return"Navi Mumbai";return s}
+function ceNorm(s){s=String(s||"").trim();/* build 295b (31 Dec): the DC sheet has "Navi mumbai" next to "Navi Mumbai" and stray "#N/A" rows; they became extra centres and a "#N/A ()" row. */if(!s||s.charAt(0)==="#")return"";s=s.replace(/\s+/g," ");var _k=s.toLowerCase();if(_k==="airoli"||_k==="navi mumbai")return"Navi Mumbai";return s}
 function cap1(s){s=String(s||"");return s.charAt(0).toUpperCase()+s.slice(1)}
 function eSafe(f,a){try{return f(a)}catch(e){return '<div class="mbx"><div class="mnote">This block could not be drawn: '+esc(String((e&&e.message)||e))+'</div></div>'}}
 if(!window.__estLed)window.__estLed=function(){LED.data=null;LED.err="";LED.dc=null;LED.dcErr="";ledLoad()};
@@ -3712,6 +3712,8 @@ function eDcBlock(){
  var mon=EST.mon;
  var h='<div class="mbx"><div class="gh">\ud83d\udcc5 DC vs sales in '+esc(mkName(mon))+' <small>(DC from the Hub\u2019s own DC sheet, sales from the sales ledger, same month)</small></div>';
  if(!LED.dc){
+  /* build 295b: the block used to sit on "loading" until someone pressed Load. Ask for it once, by itself. */
+  if(!LED.dcErr&&!window.__estAutoLed){window.__estAutoLed=1;setTimeout(function(){try{ledLoad()}catch(e){}},400)}
   h+='<div class="mnote">'+(LED.dcErr?'DC read failed: '+esc(LED.dcErr):"DC sheet is loading.")+' <button class="mbtn" onclick="window.__estLed()">Load</button></div></div>';
   return h}
  var N=dcNorm(),dcm=N.raw,byk=N.by,ce=st.ce&&st.ce!=="All"?ceNorm(st.ce):"";
