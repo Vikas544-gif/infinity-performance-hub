@@ -3333,7 +3333,7 @@ function eCePct(M,X){
   var _em={g:"✅",y:"⚠️",r:"🔴",d:"⏳"}[cls]||"";
   var big=pc==null?'<b class="epd">'+_em+' -</b>':'<b class="epv '+cls+'">'+_em+' '+pc+'%</b>';
   var small=_j.small+(_j.sec?' \u00b7 '+_j.sec:'');
-  return '<div class="ecer" data-ce="'+esc(o.ce)+'"><div class="ecel"><b>'+esc(o.ce)+'</b><span class="eps">'+esc(o.src)+'</span><span class="eps">'+o.dc+' appointments, '+(o.dc?Math.round(100*o.sl/o.dc):0)+' in 100 paid</span></div><div class="ecer2">'+big+'<span class="eps">'+esc(small)+'</span></div></div>'});
+  return '<div class="ecer" data-ce="'+esc(o.ce)+'"><div class="ecel"><b>'+esc(o.ce)+'</b><span class="eps">'+esc(o.src)+'</span><span class="eps">'+(o.dc?(o.dc+' appointments, '+Math.round(100*o.sl/o.dc)+' in 100 paid'):'appointments: reading the DC sheet…')+'</span></div><div class="ecer2">'+big+'<span class="eps">'+esc(small)+'</span></div></div>'});
  var _sd=0;objs.forEach(function(o){if(o.dated&&M.rowsAll){var _q=0;M.rowsAll.forEach(function(r){if(r.ce===o.ce)_q+=(r.month&&r.month.dcn)||0});if(_q>0){_sd+=_q;return}}_sd+=(o.dc||0)});
  var _tot=(X&&X.st&&X.st.length>2)?X.st[2].c:null;
  var _un=(_tot!=null)?(_tot-_sd):0;
@@ -3374,7 +3374,7 @@ function eCeCards(M,X){
  var h='<!--ET2--><div class="esec"><i>🏢</i> Centre by centre <small>every centre, its own numbers</small></div><div class="esub">The overview first, then one card per centre: its own percent, its own verdict and its biggest gap. Tap a card to open that centre on its own.</div>';
  h+='<div class="mbx"><div class="gh">📍 All centres this month <small>(percent = sales got as a share of what should have come)</small></div>';
  if(LED.data||LED.dc)h+=eCePct(M,X);else h+='<div class="mnote">The DC sheet and the Sales Report sheet are still loading.</div>';
- h+='<div class="mnote"><div class="mnote">One method for all centres: appointments come from this month\u2019s report files, the rate of paying comes from your own Sep-Nov history (Sales Report sales \u00f7 DC sheet appointments for those three months), and sales come from the Sales Report as paid. Expected = appointments \u00d7 rate. Where a centre has fewer than 60 appointments this month, the percent is a direction, not a verdict. The Unassigned row keeps the 13 appointments that have no centre or agent bucket visible.</div></div>';
+ h+='<div class="mnote"><div class="mnote">One method for all centres: appointments are the DC done column of the DC sheet for this month, the rate of paying comes from your own Sep-Nov history (Sales Report sales \u00f7 DC sheet appointments for those three months), and sales come from the Sales Report as paid. Expected = appointments \u00d7 rate. Where a centre has fewer than 60 appointments this month, the percent is a direction, not a verdict. The Unassigned row keeps the 13 appointments that have no centre or agent bucket visible.</div></div>';
  h+='</div>';nums.forEach(function(o){h+=eCeCard(M,o,X)});
  return h}
 function eNameOf(n){return n==="Unassinged"?"Unassigned (no counsellor)":n}
@@ -3952,12 +3952,13 @@ function eSirSum(M,X,dated){
  var head='<div class="mbx" style="padding:0"><div style="padding:20px 22px 6px"><h3 style="margin:0;font-size:1.15rem">\ud83e\uddfe Sir Summary</h3><div class="esub" style="margin:6px 0 0;font-size:.86rem">What happened, where the gap is, and what to do about it - in plain words.</div></div>';
  if(!dated||!M||!M.win||!M.win.month){
   var _sl=0,_ags={};try{ledRows().forEach(function(r){if(r.m===EST.mon){_sl++;if(r.ag)_ags[r.ag]=1}})}catch(e){}
-  var _dc=0;try{var _N=dcNorm(),_dcm=_N.raw[EST.mon]||{};Object.keys(_dcm).forEach(function(c){_dc+=_dcm[c]||0})}catch(e){}
+  var _dcReady=false,_dc=0;try{_dcReady=!!LED.dc;var _N=dcNorm(),_dcm=_N.raw[EST.mon]||{};Object.keys(_dcm).forEach(function(c){_dc+=_dcm[c]||0})}catch(e){}
+  if(!_dcReady){try{if(!window.__smR){window.__smR=setTimeout(function(){window.__smR=0;try{renderEst()}catch(e){}},1500)}}catch(e){}}
   var _est='<div style="padding:8px 22px 22px"><div style="font-size:1rem;line-height:1.5">'+esc(eMonName(EST.mon))+' report files are not in the new format yet, so this summary is estimated from the sheets you already keep current.</div>'
    +'<div class="gt4" style="margin-top:12px">'
    +'<div class="gw" style="--c:var(--p4)"><div class="big">'+_sl+'</div><div class="t">Sales paid</div><div class="a">Sales Report sheet</div></div>'
-   +'<div class="gw" style="--c:var(--p8)"><div class="big">'+_dc+'</div><div class="t">DC done</div><div class="a">DC sheet</div></div>'
-   +'<div class="gw" style="--c:var(--p6)"><div class="big">'+(_dc||_sl?(_dc-_sl):'-')+'</div><div class="t">DC without a sale</div><div class="a">DC sheet minus Sales Report</div></div>'
+   +'<div class="gw" style="--c:var(--p8)"><div class="big">'+(_dcReady?fn0(_dc):'…')+'</div><div class="t">DC done</div><div class="a">DC sheet</div></div>'
+   +'<div class="gw" style="--c:var(--p6)"><div class="big">'+(_dcReady?fn0(_dc-_sl):'…')+'</div><div class="t">DC without a sale</div><div class="a">DC sheet minus Sales Report</div></div>'
    +'<div class="gw" style="--c:var(--p2)"><div class="big">'+Object.keys(_ags).length+'</div><div class="t">Agents with a sale</div><div class="a">Sales Report sheet</div></div>'
    +'</div><div class="mnote">Estimated - not from the report files. Drop this month\'s report files once on the 360 Report page and this block switches to the exact funnel.</div></div>'
   return head+_est+'</div>'}
@@ -4085,7 +4086,7 @@ function ceSumPrep(v){
   (src.prospects||[]).forEach(function(r){
    var stt=String(r[3]||"").trim(),d=String(r[4]||"").slice(0,10);
    var o=slot(ce);
-   if(stt==="Paid"){var wq=Number(r[7])||0;o.paid+=wq;if(d===today)o.today++}
+   if(stt==="Paid"){o.paid+=1;if(d===today)o.today++}
    else if(stt==="Interested"||stt==="Same Month Follow Up")o.open++;
    else if(stt==="Not Interested")o.notint++;
   });
@@ -4118,7 +4119,7 @@ function ceSumCard(M){
   h+=tile(ready?fn0(tod):'-',"today's sales",'Prospect sheet, Paid today ('+esc(today)+')');
   h+=tile(ready?fn0(mtd+tod):'-','total so far','ledger + today, nothing else added');
   h+=tile(ready?fn0(paid):'-','prospect paid so far (sales)','Prospect sheets, not the Sales Report · open '+fn0(open)+' rows · not interested '+fn0(notint)+' rows');
-  h+=tile(proj==null?'-':(fn0(proj)+' <span style="font-size:.8rem;font-weight:600">('+lo+' - '+hi+')</span>'),'month-end projection','paid so far + open prospects at this pace; range from 20% to 60% conversion of the '+fn0(open)+' open');
+  h+=tile((lo==null?'-':(fn0(lo)+' - '+fn0(hi))),'month-end range','if 20% to 60% of the '+fn0(open)+' open prospects also pay, on top of the '+fn0(paid)+' paid so far; '+fn0(proj)+' if today\'s pace simply continues');
   h+='</div><div class="sms">Sources: month sales from the Sales Report ledger up to yesterday; today\'s sales and the prospect counts from the Prospect sheets (paid / interested + same-month follow-up / not interested); report-files sales are the separate number in the boxes below and are never added here. Projection = paid so far + (paid so far / '+cut+' days) x '+left+' days left, low-high from converting the open prospects at 20% and 60%. Prospect last read '+esc(S&&S.readAt?new Date(S.readAt).toLocaleString("en-IN"):"-")+'.</div></div>';
   return h;
  }catch(e){return ''}
