@@ -846,7 +846,7 @@ function dCeStrip(){var o9=document.getElementById("dces");if(o9)o9.remove();ret
 
 function render(){
   if(!D)return;ctx();
-  Array.prototype.forEach.call($("tabs").children,function(b,i){b.className=(b.dataset.i!==null&&b.dataset.i!==undefined&&+b.dataset.i===cur)?"on":""});
+  Array.prototype.forEach.call($("tabs").children,function(b,i){/* build 312: page buttons (Prospect/AGT/360/E&G) have no data-i - wiping their class made the 1.5s restore re-click them again and again */if(b.dataset.i===undefined||b.dataset.i==="")return;b.className=(+b.dataset.i===cur)?"on":""});
   SP.forEach(function(p,i){$("s"+i).hidden=i!==cur});$("fl").hidden=false;$("fc").parentElement.hidden=cur<2;$("ft").parentElement.hidden=cur<2;$("fn").parentElement.hidden=cur<2;$("fs").parentElement.hidden=cur<2;
   Array.prototype.forEach.call(document.querySelectorAll("#s"+cur+" h2"),function(h){if(!h.dataset.t)h.dataset.t=h.textContent;h.textContent=h.dataset.t.replace("{m}",D.months[K])});
   var has=D.agents.some(function(a){return a.v.some(function(x){return x!==null})});

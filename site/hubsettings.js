@@ -5,8 +5,12 @@
  function tok(){try{return sessionStorage.getItem('ap.tok')||''}catch(e){return ''}}
  function rpc(fn,args){return fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fn:fn,args:args})}).then(function(r){return r.json()})}
  var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
- var now=new Date(),months=[];
- for(var y=2026;y<=now.getFullYear();y++)for(var m=0;m<12;m++)months.push(y+'-'+('0'+(m+1)).slice(-2));
+ /* build 312: the list used to run to December of the current year, so the box opened on Dec-2027
+    with an empty link. It now stops at the current month (IST). */
+ var ist=new Date(Date.now()+19800000),months=[];
+ var iy=ist.getUTCFullYear(),im=ist.getUTCMonth()+1;
+ for(var y=2026;y<=iy;y++)for(var m=1;m<=12;m++){if(y>iy||(y===iy&&m>im))break;months.push(y+'-'+('0'+m).slice(-2));}
+ if(!months.length)months.push(iy+'-'+('0'+im).slice(-2));
  var curKey=months[months.length-1];
  function label(k){var p=k.split('-');return MN[+p[1]-1]+'-'+p[0]}
  function box(){
@@ -21,6 +25,8 @@
    +' <button id="hubsetSave" style="padding:8px 16px;border:0;border-radius:8px;background:#6d28d9;color:#fff;font-weight:600;cursor:pointer">Save link</button>'
    +' <span id="hubsetMsg" style="margin-left:10px;font-size:12px"></span>';
   host.insertBefore(d,host.firstChild);
+  try{window.__hubsetPicked=0}catch(e){}
+  var _picked=0;
   var sel=document.getElementById('hubsetMon'),inp=document.getElementById('hubsetUrl'),msg=document.getElementById('hubsetMsg');
   sel.value=curKey;
   function load(tries){
@@ -29,9 +35,17 @@
    if(!t&&tries<6){setTimeout(function(){load(tries+1)},1200);return}
    rpc('settingsGet',[t]).then(function(j){
     var v=(j&&j.v&&j.v.settings)||{};
+    /* build 312: open on the newest month that has its own link, so the box shows a real link
+       instead of the current month with an empty field. */
+    if(!_picked){
+     _picked=1;window.__hubsetPicked=1;
+     var own=Object.keys(v).filter(function(k){return k.indexOf('sheet360:')===0&&v[k]}).sort();
+     if(own.length&&!v['sheet360:'+sel.value]){sel.value=own[own.length-1].slice(9)}
+    }
     var val=v['sheet360:'+sel.value]||v['sheet360']||'';
     if(val)inp.value=val;
-    if(val&&!v['sheet360:'+sel.value])msg.textContent='(purana single link dikh raha hai — Save karne par is month ke naam par jud jayega)';
+    if(val&&!v['sheet360:'+sel.value])msg.textContent='(is month ka apna link nahi hai - purana single link dikh raha hai. Save karne par is month ke naam par jud jayega)';
+    else if(val)msg.textContent='';
    }).catch(function(){if(tries<6)setTimeout(function(){load(tries+1)},1500)});
   }
   sel.onchange=load;load();

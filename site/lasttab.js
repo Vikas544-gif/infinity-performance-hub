@@ -11,7 +11,10 @@
  },true);
  function restore(){
   if(Date.now()-lastClick<3000)return;
-  var want=null;try{want=localStorage.getItem(KEY)||sessionStorage.getItem('rnPage')}catch(e){}
+  /* build 312: this loop reads THIS tab's own page (sessionStorage), not the shared localStorage.
+     With two hub tabs open, each tab used to click the other tab's page - Vikas ka "page apne
+     aap Overview par chala jata hai". A fresh tab still opens the last page from localStorage. */
+  var want=null;try{want=sessionStorage.getItem('rnPage')||localStorage.getItem(KEY)}catch(e){}
   if(!want||want==='Overview')return;
   var btns=[].slice.call(document.querySelectorAll('.tabs button'));
   for(var i=0;i<btns.length;i++){

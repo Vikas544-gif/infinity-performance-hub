@@ -5366,7 +5366,23 @@ async function onRequest(context) {
     try {
       const meS = await meFor2(context.env, uid);
       if (!meS) return json({ ok: false, error: "No access." }, 200);
-      return json({ ok: true, v: { settings: await hubSettingsList(context.env) } }, 200);
+      const all = await hubSettingsList(context.env);
+      /* build 277 (1 Jan 00:36): the settings store now keeps the 360 report link per month
+         (sheet360:2026-12) while the pages ask for the bare key "sheet360", so the link box came
+         up empty and it looked like the store had been wiped. Fill the bare key from the current
+         month, then the newest month present. Nothing is written to the sheet. */
+      try {
+        if (!all["sheet360"]) {
+          const istM = new Date(Date.now() + 19800000).toISOString().slice(0, 7);
+          let pick = all["sheet360:" + istM] ? "sheet360:" + istM : "";
+          if (!pick) {
+            const months = Object.keys(all).filter(function (k) { return k.indexOf("sheet360:") === 0 && all[k]; }).sort();
+            if (months.length) pick = months[months.length - 1];
+          }
+          if (pick) { all["sheet360"] = all[pick]; all["sheet360From"] = pick; }
+        }
+      } catch (e) {}
+      return json({ ok: true, v: { settings: all } }, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
   if (fn === "settingsSet") {
