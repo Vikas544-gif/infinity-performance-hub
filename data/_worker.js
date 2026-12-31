@@ -2153,16 +2153,50 @@ async function prosLastGoodPut(env, c, src) {
     await kvPutSafe(env, "proslast:" + c, JSON.stringify({ t: Date.now(), src: src }), { expirationTtl: 86400 });
   } catch (e) {}
 }
+/* build 276 (31 Dec 18:10): the Prospect page must show a sheet edit within seconds. A full
+   rebuild reads every centre (about 12 sheet reads); at one refresh per 5 s that is 144 reads a
+   minute, far past Google's 60. So each centre keeps its own copy and a request rebuilds at most
+   ONE centre - the one whose copy is oldest, and only when that copy is over 5 s old. Four polls
+   therefore cost about four centre reads a minute instead of forty-eight. */
+const PROS_LIVE_GAP_MS = 5000;
+let PROS_REBUILD_AT = 0;
+function prosCentreCK(c) { return new Request("https://hub-pros.internal/c/" + encodeURIComponent(String(c)), { method: "GET" }); }
+async function prosCentreGet(c) {
+  try {
+    const hit = await caches.default.match(prosCentreCK(c));
+    if (hit) { const o = await hit.json(); if (o && o.text) return o; }
+  } catch (e) {}
+  return null;
+}
+async function prosCentrePut(c, src) {
+  try {
+    await caches.default.put(prosCentreCK(c), new Response(JSON.stringify({ t: Date.now(), text: JSON.stringify(src) }), { headers: { "content-type": "application/json" } }));
+  } catch (e) {}
+}
 async function prosPayloadFor(env, want) {
   const ALL = ["Malad", "Navi Mumbai", "Pune", "Thane"];
   const list = want ? [want] : ALL;
   const parts = [];
+  let oldest = null, oldestAge = -1;
+  for (let i = 0; i < list.length; i++) {
+    const cc = await prosCentreGet(list[i]);
+    const age = cc ? (Date.now() - (cc.t || 0)) : 1e12;
+    if (age > oldestAge) { oldestAge = age; oldest = list[i]; }
+  }
+  const canRebuild = (Date.now() - PROS_REBUILD_AT) >= PROS_LIVE_GAP_MS;
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
+    const cached = await prosCentreGet(c);
+    const age = cached ? (Date.now() - (cached.t || 0)) : 1e12;
+    const myTurn = (c === oldest) && age > PROS_LIVE_GAP_MS && canRebuild;
+    if (cached && cached.text && !myTurn && age < 600000) {
+      try { parts.push({ sources: [JSON.parse(cached.text)] }); continue; } catch (e) {}
+    }
+    if (myTurn) PROS_REBUILD_AT = Date.now();
     try {
       const r = await prosBuildOneRetry(env, c);
       const src0 = r && r.sources && r.sources[0];
-      if (src0) { parts.push(r); try { await prosLastGoodPut(env, c, src0); } catch (e) {} }
+      if (src0) { parts.push(r); try { await prosLastGoodPut(env, c, src0); } catch (e) {} try { await prosCentrePut(c, src0); } catch (e) {} }
       else parts.push({ centre: c, failed: 1 });
     } catch (e) {
       const lg = await prosLastGoodGet(env, c);
@@ -5050,7 +5084,7 @@ async function onRequest(context) {
         if (hit) {
           const rec = await hit.json();
           if (rec && rec.text) {
-            if (rec.t && Date.now() - rec.t < 60000) {
+            if (rec.t && Date.now() - rec.t < 5000) {
               return new Response(rec.text, { status: 200, headers: Object.assign({ "content-type": "application/json", "x-pros-cache": "hit", "cache-control": "no-store" }, cors()) });
             }
             if (rec.t && Date.now() - rec.t < 6 * 3600 * 1000) oldRec = rec;

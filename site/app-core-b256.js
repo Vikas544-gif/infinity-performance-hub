@@ -1638,8 +1638,8 @@ function dayHtml(d,td){ensurePv(d,td);d=dayData(d,td);var rg=dayR(td),sel=rg[0],
   +'<p class="note">Committed = prospects with '+(one?'this':'an')+' Expected Payment Date'+(one?'':' in this range')+' ('+MN2[+d.month.slice(5)-1]+' '+d.month.slice(0,4)+(d.prevMonth?' + earlier dates from '+MN2[+d.prevMonth.slice(5)-1]+' '+d.prevMonth.slice(0,4):'')+(d.loadingPrev?' (loading earlier month...)':'')+', '+(f?esc(f):'all centres')+', inactive included). Paid = those marked Paid. Chips show paid / committed per centre, then Interested (Lead Status Interested or Paid) and how many of them are Paid.</p></div>'}
 function skelHtml(td){var MNM=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],lab=td.slice(8)+" "+MNM[+td.slice(5,7)-1],cs=["Malad","Navi Mumbai","Pune","Thane"];
  return '<div class="cd tsc dr"><h2>Today\'s sales by centre &middot; '+esc(lab)+'</h2><div class="uk" style="margin-bottom:6px">'+cs.map(function(c){return'<div class="k2"><b><span class="hubsk tall"></span></b><span>\ud83c\udfe2 '+esc(c)+'</span></div>'}).join("")+'<div class="k2 tot"><b><span class="hubsk tall"></span></b><span>\ud83d\udcb0 Total sales today</span></div></div><p class="note"><span class="hubsk w70"></span></p></div>'
- +'<div class="cd drp"><h2>Day report &middot; '+esc(lab)+' (today)</h2><div class="uk">'+["Committed","Interested","Paid (sales)","Pending interested","Still pending"].map(function(c){return'<div class="k2"><b><span class="hubsk tall"></span></b><span>'+esc(c)+'</span></div>'}).join("")+'</div><p class="note">Reading today\'s day report\u2026</p></div>'}
-function paint(){var g=document.querySelector("#s"+oi+" .g");if(!g)return;var h=document.getElementById("ovts");
+ +'<div class="cd drp"><h2>Day report &middot; '+esc(lab)+' (today)</h2><div class="uk">'+["Committed","Interested","Paid (sales)","Pending interested","Still pending"].map(function(c){return'<div class="k2"><b><span class="hubsk tall"></span></b><span>'+esc(c)+'</span></div>'}).join("")+'</div><p class="note"><span class="hubsk w70"></span></p></div>'}
+function paint(){try{var _sig=(function(){try{var d=C&&C.data;if(!d)return "";var o=[];(d.sources||[]).forEach(function(x){o.push([x.centre,x.committed&&x.committed.total&&x.committed.total.committed,x.dc&&x.dc.total,x.prospects?x.prospects.length:0].join(":"))});return o.join("|")}catch(e){return ""}})();if(_sig&&_sig===window.__prosSig&&window.__prosPainted){return}if(_sig){window.__prosSig=_sig;window.__prosPainted=1}}catch(e){}var g=document.querySelector("#s"+oi+" .g");if(!g)return;var h=document.getElementById("ovts");
  if(C.cfg===false||!window.__tscHtml){if(h)h.remove();C.html="";return}
  var tdN=new Date(Date.now()+19800000).toISOString().slice(0,10);
  if(!C.data||(C.ok&&Date.now()-C.ok>180000)||tdN!==String((C.data&&C.data.nowIst)||"").slice(0,10)){
@@ -1714,8 +1714,15 @@ function pull(){if(C.busy)return;C.busy=true;
 var prev=SP[oi][1];
 window.__tscRepaint=function(){try{paint()}catch(e){}};
 SP[oi][1]=function(){prev();try{paint();if(C.cfg!==false&&Date.now()-C.t>60000)pull()}catch(e){}};
-function auto(){try{if(cur!==oi||document.hidden||C.cfg===false)return;paint();if(!C.busy&&(Date.now()-C.t>=180000||(Date.now()-C.t>=15000&&C.data&&new Date(Date.now()+19800000).toISOString().slice(0,10)!==String(C.data.nowIst||"").slice(0,10))))pull()}catch(e){}}
-/* build 133: no self-refresh loop - only the Refresh button and the 11:30 daily reload */
+function auto(){try{if(cur!==oi||document.hidden||C.cfg===false)return;
+  /* build 311 (31 Dec 18:12): Vikas had to press Refresh - the page had no timer at all (build 133
+     removed it). It now asks the worker every 5 s while the Prospect tab is on screen. The worker
+     rebuilds one centre per ask, so the sheet edit shows up within about 20 s at 4-5 reads a
+     minute, well inside Google's limit. paint() skips the DOM when nothing changed, so no blink. */
+  if(!C.busy&&(Date.now()-C.t>=5000))pull();
+  else paint();
+}catch(e){}}
+try{setInterval(auto,5000)}catch(e){}
 })();
 
 })();
