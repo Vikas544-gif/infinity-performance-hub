@@ -2879,19 +2879,62 @@ function aclSheetRecParams(email, rec) {
 
 /* build 173: Hub Settings - month-wise sheet links, stored in the "Hub Settings" tab
    of the same spreadsheet as Hub Users (key | value | updated_at). */
-async function hubSettingsList(env) {
+/* build 273 (31 Dec 14:10): the settings list was fetched from Apps Script on EVERY call with
+   cacheTtl 0, and one page load asks for it several times (Estimate & Gaps alone asks seven
+   times). Each read costs 1-9 s, so a page sat on "reading..." while the same list was fetched
+   again and again. The list is now cached at the edge for 60 s, with the last good copy in KV
+   for when Apps Script stalls. Writes (settingsSet / settingsDel) drop both. */
+const SETTINGS_CK = "https://hub-acl.internal/settings";
+let SETTINGS_MEM = { t: 0, v: null };
+async function hubSettingsList(env, force) {
   const sec = aclSecret(env);
   if (!sec) return {};
+  if (!force && SETTINGS_MEM.v && (Date.now() - SETTINGS_MEM.t) < 60000) return SETTINGS_MEM.v;
+  const ck = new Request(SETTINGS_CK, { method: "GET" });
+  if (!force) {
+    try {
+      const c = await caches.open("hublacl");
+      const hit = await c.match(ck);
+      if (hit) {
+        const o = await hit.json();
+        if (o && o.v && o.t && (Date.now() - o.t) < 60000) {
+          SETTINGS_MEM = { t: o.t, v: o.v };
+          return o.v;
+        }
+      }
+    } catch (e) {}
+  }
   try {
-    const r = await fetch(ACL_SHEET_URL + "?s=" + encodeURIComponent(sec) + "&a=settings_list", { cf: { cacheTtl: 0 } });
+    const ctl = new AbortController();
+    const tmr = setTimeout(function () { ctl.abort(); }, 8000);
+    let r;
+    try { r = await fetch(ACL_SHEET_URL + "?s=" + encodeURIComponent(sec) + "&a=settings_list", { cf: { cacheTtl: 0 }, signal: ctl.signal }); }
+    finally { clearTimeout(tmr); }
     const j = await r.json();
     const out = {};
     ((j && j.settings) || []).forEach(function (x) {
       const k = String(x.key || "").trim();
       if (k) out[k] = String(x.value === undefined || x.value === null ? "" : x.value);
     });
+    const t = Date.now();
+    SETTINGS_MEM = { t: t, v: out };
+    try { await env.KV.put("settings:lastgood", JSON.stringify({ t: t, v: out }), { expirationTtl: 2592000 }); } catch (e) {}
+    try {
+      const c2 = await caches.open("hublacl");
+      await c2.put(ck, new Response(JSON.stringify({ t: t, v: out }), { headers: { "content-type": "application/json", "cache-control": "public, max-age=60" } }));
+    } catch (e) {}
     return out;
-  } catch (e) { return {}; }
+  } catch (e) {
+    try {
+      const raw = await env.KV.get("settings:lastgood");
+      if (raw) { const o = JSON.parse(raw); if (o && o.v) { SETTINGS_MEM = { t: Number(o.t) || 0, v: o.v }; return o.v; } }
+    } catch (e2) {}
+    return SETTINGS_MEM.v || {};
+  }
+}
+async function settingsCacheDrop() {
+  SETTINGS_MEM = { t: 0, v: null };
+  try { const c = await caches.open("hublacl"); await c.delete(new Request(SETTINGS_CK, { method: "GET" })); } catch (e) {}
 }
 async function hubSettingsSet(env, key, value) {
   const sec = aclSecret(env);
@@ -2900,6 +2943,7 @@ async function hubSettingsSet(env, key, value) {
     const url = ACL_SHEET_URL + "?s=" + encodeURIComponent(sec) + "&a=settings_set&key=" + encodeURIComponent(key) + "&value=" + encodeURIComponent(value);
     const r = await fetch(url, { cf: { cacheTtl: 0 } });
     const j = await r.json().catch(function () { return null; });
+    try { await settingsCacheDrop(); } catch (e) {}
     return (j && j.ok) ? { ok: true } : { ok: false, error: (j && j.error) || "sheet said no" };
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 }
@@ -2912,6 +2956,7 @@ async function hubSettingsDel(env, key) {
     const url = ACL_SHEET_URL + "?s=" + encodeURIComponent(sec) + "&a=settings_del&key=" + encodeURIComponent(key);
     const r = await fetch(url, { cf: { cacheTtl: 0 } });
     const j = await r.json().catch(function () { return null; });
+    try { await settingsCacheDrop(); } catch (e) {}
     return (j && j.ok) ? { ok: true } : { ok: false, error: (j && j.error) || "sheet said no" };
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 }
@@ -4990,15 +5035,34 @@ async function onRequest(context) {
       const a1 = (args && args[1]) || {};
       const want = String(a1.centre || "").trim();
       const pkey = prosCacheKey(want);
+      let oldRec = null;
       try {
         const hit = await caches.default.match(pkey);
         if (hit) {
           const rec = await hit.json();
-          if (rec && rec.t && Date.now() - rec.t < 60000 && rec.text) {
-            return new Response(rec.text, { status: 200, headers: Object.assign({ "content-type": "application/json", "x-pros-cache": "hit", "cache-control": "no-store" }, cors()) });
+          if (rec && rec.text) {
+            if (rec.t && Date.now() - rec.t < 60000) {
+              return new Response(rec.text, { status: 200, headers: Object.assign({ "content-type": "application/json", "x-pros-cache": "hit", "cache-control": "no-store" }, cors()) });
+            }
+            if (rec.t && Date.now() - rec.t < 6 * 3600 * 1000) oldRec = rec;
           }
         }
       } catch (e) {}
+      /* build 274 (31 Dec 14:20): a cold prospect build reads the four centres one after another
+         with retries and took ~30 s, and the page sat on "reading..." for all of it. When a copy
+         from the last six hours exists, it is served at once (x-pros-cache: stale) and the rebuild
+         runs behind the page, so the wait is only on the very first build of a centre. */
+      if (oldRec) {
+        try {
+          waitUntil((async function () {
+            try {
+              const fresh = await prosPayloadFor(context.env, want);
+              await caches.default.put(pkey, new Response(JSON.stringify({ t: Date.now(), text: fresh }), { headers: { "content-type": "application/json" } }));
+            } catch (e) {}
+          })());
+        } catch (e) {}
+        return new Response(oldRec.text, { status: 200, headers: Object.assign({ "content-type": "application/json", "x-pros-cache": "stale", "cache-control": "no-store" }, cors()) });
+      }
       const payload = await prosPayloadFor(context.env, want);
       try {
         waitUntil(caches.default.put(pkey, new Response(JSON.stringify({ t: Date.now(), text: payload }), { headers: { "content-type": "application/json" } })).catch(function() {}));
