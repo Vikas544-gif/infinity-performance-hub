@@ -1362,6 +1362,16 @@ const DASH_RANGE = "'Data'!A1:AZ600";
 // "24-Nov-23". This is that shape, built from the sheet.
 const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ALL_PAGES = ["overview", "sales_report", "day_wise", "center_wise", "tl_wise", "agent_report", "agent_wise", "zero_month", "tenure_wise", "prospect", "lead_report", "agent_funnel", "malad_cc", "estimate"];
+/* build 272: the Access Control panel builds its edit form from the list call itself - the
+   centre checkboxes from L.centres and the page checkboxes from L.groups (id -> label).
+   Labels are the same words the sidebar uses. */
+const PAGE_LABELS = {
+  overview: "Overview", sales_report: "Sales Report", day_wise: "Day-wise Report",
+  center_wise: "Center Wise", tl_wise: "TL Wise", agent_report: "Agent Report",
+  agent_wise: "Agent Wise", zero_month: "Zero This Month", tenure_wise: "Tenure Wise",
+  prospect: "Prospect", lead_report: "Lead Report", agent_funnel: "Agent Growth Tracker",
+  malad_cc: "360 Report", estimate: "Estimate & Gaps"
+};
 function serDate(v) {
   const n = Number(v);
   if (!isFinite(n) || n < 20000 || n > 80000) return null;
@@ -3113,11 +3123,14 @@ async function aclListNative(env) {
   src = (ACL_READ && ACL_READ.ok) ? (ACL_READ.cached ? "sheet-cache" : "sheet") : "lastgood";
   const srcAt = new Date(srcAtMs).toISOString();
   const stale = (Date.now() - srcAtMs) > 10 * 60 * 1000;
-  const meta = { entries: entries, count: entries.length, source: src, fromCache: !!(ACL_READ && ACL_READ.cached), readAt: srcAt, srcAt: srcAt, builtAt: builtAt, stale: stale, ageMinutes: Math.round((Date.now() - srcAtMs) / 60000) };
+  const centres = ["Malad", "Navi Mumbai", "Pune", "Thane"];
+  const groups = {};
+  ALL_PAGES.forEach(function (k) { groups[k] = PAGE_LABELS[k] || k; });
+  const meta = { entries: entries, count: entries.length, centres: centres, groups: groups, source: src, fromCache: !!(ACL_READ && ACL_READ.cached), readAt: srcAt, srcAt: srcAt, builtAt: builtAt, stale: stale, ageMinutes: Math.round((Date.now() - srcAtMs) / 60000) };
   if (!entries.length) {
     return { ok: false, error: "Access list could not be read - the sheet did not answer and no last good copy is stored. Refresh in a minute.", v: meta };
   }
-  return { ok: true, entries: entries, v: meta };
+  return { ok: true, entries: entries, centres: centres, groups: groups, v: meta };
 }
 
 // Write, then read back what is actually stored. The old aclSet reported success
