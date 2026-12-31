@@ -5327,10 +5327,15 @@ async function onRequest(context) {
           try { _pros[c] = await nativeAgentFunnelPros(context.env, { centre: c }); }
           catch (e) { _pros[c] = { part: "pros", centre: c, pros: [], err: [c], readAt: new Date().toISOString() }; }
         }));
-        const _prosTotals = { pros: 0, com: 0, mtd: 0, dc: 0, leads: 0, int: 0, paid: 0 };
+        const _prosTotals = { pros: 0, com: 0, mtd: 0, dc: 0, leads: 0, int: 0, paid: 0, centresRead: 0, centresExpected: 0, failed: [] };
         Object.keys(_pros).forEach(function (c) {
           const pv = _pros[c] || {};
-          if (pv.totals) { _prosTotals.com += pv.totals.com || 0; _prosTotals.mtd += pv.totals.mtd || 0; _prosTotals.dc += pv.totals.dc || 0; _prosTotals.leads += pv.totals.leads || 0; }
+          /* build 257b (31 Dec): a centre that failed its sheet read contributes nothing, which used
+             to make the sum look like a real (smaller) total. Count what actually came back so the
+             pages can refuse to show a partial total. */
+          _prosTotals.centresExpected++;
+          if (pv.totals) { _prosTotals.centresRead++; _prosTotals.com += pv.totals.com || 0; _prosTotals.mtd += pv.totals.mtd || 0; _prosTotals.dc += pv.totals.dc || 0; _prosTotals.leads += pv.totals.leads || 0; }
+          else { _prosTotals.failed.push(c); }
           (pv.pros || []).forEach(function (r) { _prosTotals.pros += r[2] || 0; _prosTotals.int += r[6] || 0; _prosTotals.paid += r[7] || 0; });
         });
         let _leadN = null;
