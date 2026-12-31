@@ -2742,11 +2742,32 @@ async function acl2Map(env) {
    Reads are cached at the edge for 60 s (the Apps Script call takes ~5 s). */
 const ACL_SHEET_URL = "https://script.google.com/macros/s/AKfycby4XFrMt-01o8-CFopNiseaF48eY7IE94UhElhvs-IWj8tByyvgNr0xuVAfYr3AWbRSaA/exec";
 function aclSecret(env) { return (env && env.HUB_ACL_SECRET) || "18jpRPFfSDT2cZVzaxePnLxIiP9Cs5JW"; }
-async function aclSheetList(env, force) {
+/* build 270: when the ACL list was really read. Kept in memory (per isolate) because the KV
+   mirror acl:lastgood is only as fresh as the last KV write, and a capped KV write made a
+   fresh sheet read look six days old. cached=true means an edge copy answered and __t says
+   when that copy was fetched. */
+let ACL_READ = { t: 0, ok: false, cached: false };
+async function aclSheetList(env, force, maxAgeMs) {
   const sec = aclSecret(env);
   if (!sec) return null;
   const ck = new Request("https://hub-acl.internal/list", { method: "GET" });
-  try { const c = await caches.open("hublacl"); const hit = await c.match(ck); if (hit && !force) { try { return await hit.json(); } catch (e) {} } } catch (e) {}
+  /* build 271: an edge copy is only used while it can say when it was read. The entry written
+     before build 270 has no __t, and it was being served for hours as if it were current.
+     No stamp, or a stamp older than maxAgeMs (60 s by default) -> do the real read. */
+  const maxAge = (maxAgeMs === undefined || maxAgeMs === null) ? 60000 : maxAgeMs;
+  try {
+    const c = await caches.open("hublacl");
+    const hit = await c.match(ck);
+    if (hit && !force) {
+      try {
+        const o = await hit.json();
+        const t = (o && o.__t) || 0;
+        const u = (o && o.users) ? o.users : o;
+        if (t && (Date.now() - t) < maxAge) { ACL_READ = { t: t, ok: true, cached: true }; return u; }
+        if (t && !maxAge) { ACL_READ = { t: t, ok: true, cached: true }; return u; }
+      } catch (e) {}
+    }
+  } catch (e) {}
   /* build 245b (31 Dec 09:53): the ACL read had no timeout and no last-good fallback, so when
      Google Apps Script slowed down (09:32 today) every login stalled and the app said
      "Session ended". The fetch is bounded now and the last successful list is kept in KV, so a
@@ -2777,15 +2798,18 @@ async function aclSheetList(env, force) {
         tl: u.tl === true || String(u.tl).toLowerCase() === "true"
       };
     });
+    ACL_READ = { t: Date.now(), ok: true, cached: false };
     try { await env.KV.put("acl:lastgood", JSON.stringify({ t: Date.now(), users: users }), { expirationTtl: 2592000 }); } catch (e) {}
-    try { const c2 = await caches.open("hublacl"); const keep = new Response(JSON.stringify(users), { headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } }); await c2.put(ck, keep); } catch (e) {}
+    try { const c2 = await caches.open("hublacl"); /* build 269: the header said max-age=300, so the "60 s" list was really five minutes old
+       and the page could not tell. 60 s now, which is what the comment above always claimed. */
+      const keep = new Response(JSON.stringify({ __t: Date.now(), users: users }), { headers: { "content-type": "application/json", "cache-control": "public, max-age=60" } }); await c2.put(ck, keep); } catch (e) {}
     return users;
   } catch (e) {
     /* Apps Script timed out or errored: serve the last good list so existing users still sign in.
        A user that is not in this list is still rejected - the cache never invents an account. */
     try {
       const raw = await env.KV.get("acl:lastgood");
-      if (raw) { const o = JSON.parse(raw); if (o && o.users) return o.users; }
+      if (raw) { const o = JSON.parse(raw); if (o && o.users) { ACL_READ = { t: Number(o.t) || 0, ok: false, cached: false }; return o.users; } }
     } catch (e2) {}
     return null;
   }
@@ -3048,7 +3072,22 @@ async function aclListNative(env) {
   const out = {};
   let src = "kv";
   let sh = null;
+  /* build 269: the body now says when the list was actually read (readAt/srcAt) and whether
+     that read is old (stale). Without a readAt the site worker's edge cache scores this body
+     as "no time" and refuses to replace a cached legacy copy with it - that is how a 25 Dec
+     list with 6 entries kept being served as fresh. */
+  const builtAt = new Date().toISOString();
+  let srcAtMs = 0;
   try { sh = await aclSheetList(env, false); } catch (e) { sh = null; }
+  if (ACL_READ && ACL_READ.t) {
+    srcAtMs = ACL_READ.t;
+  } else {
+    try {
+      const lg = await env.KV.get("acl:lastgood");
+      const o = lg ? JSON.parse(lg) : null;
+      if (o && o.t) srcAtMs = Number(o.t) || 0;
+    } catch (e) {}
+  }
   if (sh && Object.keys(sh).length) {
     src = "sheet";
     Object.keys(sh).forEach(function (k) {
@@ -3070,10 +3109,15 @@ async function aclListNative(env) {
     });
   } catch (e) {}
   const entries = Object.keys(out).sort().map(function (k) { return out[k]; });
+  if (!srcAtMs) srcAtMs = Date.now(); // the read above succeeded, so it is now
+  src = (ACL_READ && ACL_READ.ok) ? (ACL_READ.cached ? "sheet-cache" : "sheet") : "lastgood";
+  const srcAt = new Date(srcAtMs).toISOString();
+  const stale = (Date.now() - srcAtMs) > 10 * 60 * 1000;
+  const meta = { entries: entries, count: entries.length, source: src, fromCache: !!(ACL_READ && ACL_READ.cached), readAt: srcAt, srcAt: srcAt, builtAt: builtAt, stale: stale, ageMinutes: Math.round((Date.now() - srcAtMs) / 60000) };
   if (!entries.length) {
-    return { ok: false, error: "Access list could not be read - the sheet did not answer and no last good copy is stored. Refresh in a minute.", v: { entries: [], count: 0, source: src } };
+    return { ok: false, error: "Access list could not be read - the sheet did not answer and no last good copy is stored. Refresh in a minute.", v: meta };
   }
-  return { ok: true, entries: entries, v: { entries: entries, count: entries.length, source: src, at: new Date().toISOString() } };
+  return { ok: true, entries: entries, v: meta };
 }
 
 // Write, then read back what is actually stored. The old aclSet reported success
