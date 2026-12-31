@@ -2694,8 +2694,16 @@ async function aclSheetList(env, force) {
   if (!sec) return null;
   const ck = new Request("https://hub-acl.internal/list", { method: "GET" });
   try { const c = await caches.open("hublacl"); const hit = await c.match(ck); if (hit && !force) { try { return await hit.json(); } catch (e) {} } } catch (e) {}
+  /* build 245b (31 Dec 09:53): the ACL read had no timeout and no last-good fallback, so when
+     Google Apps Script slowed down (09:32 today) every login stalled and the app said
+     "Session ended". The fetch is bounded now and the last successful list is kept in KV, so a
+     slow or dead Apps Script still resolves existing users. */
   try {
-    const r = await fetch(ACL_SHEET_URL + "?s=" + encodeURIComponent(sec) + "&a=list", { cf: { cacheTtl: 0 } });
+    const ctl = new AbortController();
+    const tmr = setTimeout(function () { ctl.abort(); }, 8000);
+    let r;
+    try { r = await fetch(ACL_SHEET_URL + "?s=" + encodeURIComponent(sec) + "&a=list", { cf: { cacheTtl: 0 }, signal: ctl.signal }); }
+    finally { clearTimeout(tmr); }
     const j = await r.json();
     if (!j || !j.ok) return null;
     const users = {};
@@ -2716,9 +2724,18 @@ async function aclSheetList(env, force) {
         tl: u.tl === true || String(u.tl).toLowerCase() === "true"
       };
     });
+    try { await env.KV.put("acl:lastgood", JSON.stringify({ t: Date.now(), users: users }), { expirationTtl: 2592000 }); } catch (e) {}
     try { const c2 = await caches.open("hublacl"); const keep = new Response(JSON.stringify(users), { headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } }); await c2.put(ck, keep); } catch (e) {}
     return users;
-  } catch (e) { return null; }
+  } catch (e) {
+    /* Apps Script timed out or errored: serve the last good list so existing users still sign in.
+       A user that is not in this list is still rejected - the cache never invents an account. */
+    try {
+      const raw = await env.KV.get("acl:lastgood");
+      if (raw) { const o = JSON.parse(raw); if (o && o.users) return o.users; }
+    } catch (e2) {}
+    return null;
+  }
 }
 async function aclSheetPost(env, payload) {
   const sec = aclSecret(env);
@@ -3392,6 +3409,16 @@ async function onRequest(context) {
       const rng = String((args[1] && args[1].range) || "A1:Z20");
       const rows = await readRange(context.env, sid, rng);
       return json({ ok: true, v: { range: rng, rows: (rows || []).slice(0, 40) } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+  if (fn === "__aclSeed") {
+    const _k0 = String(args[0] || ""), _k1 = String(args[1] || "");
+    if (_k0 !== "hubwarm-v1" && _k1 !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    try {
+      const users = await aclSheetList(context.env, true);
+      const n = users ? Object.keys(users).length : 0;
+      const chk = await context.env.KV.get("acl:lastgood");
+      return json({ ok: !!users, v: { users: n, kvSeeded: !!chk } }, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
   if (fn === "__tabs") {
