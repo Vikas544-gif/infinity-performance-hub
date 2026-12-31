@@ -2215,7 +2215,13 @@ if(!DC||typeof DC!=="object")DC={};
 if(!Object.keys(DC).length&&hadD&&D&&D.leads&&D.leads.length)DC={Malad:D};
 var DCu=null;try{DCu=localStorage.getItem("mccDCu")||null}catch(mce){}
 var MCCAT=null,MCCBUSY=false;
-function mccServerLoad(cb){try{window.GSR().withSuccessHandler(function(r){try{var d=(r&&r.data)||{};MCCIDX=(r&&r.centres)||null;MCCAT=(r&&r.at)||null;if(Object.keys(d).length){var im={};((r&&r.centres)||[]).forEach(function(x){im[nm(x.c)]=x.at||""});Object.keys(d).forEach(function(c){var sv=d[c];if(!sv)return;var cur=DC[c],sat=im[nm(c)]||"";if(!cur||!cur.__at||(sat&&sat!==cur.__at)){try{sv.__at=sat}catch(e){}DC[c]=sv}})}}catch(e){}cb&&cb(null)}).withFailureHandler(function(e){cb&&cb(String(e&&e.message||e))}).getMccData()}catch(e){cb&&cb(String(e))}}
+function mccServerLoad(cb){/* build 312c: the 360 page painted "No data for All centres yet" although the data worker had 4 centres / 9,165 leads. The peek/snapshot path answers getMccData with a 12 KB summary (no leads), and that summary was the only answer the page kept. apply() now checks the answer really carries leads; when it does not, it asks the data worker directly (cache-busted, no peek) and paints from that. */
+ var apply=function(r,quiet){var okLeads=0;try{var d=(r&&r.data)||{};MCCIDX=(r&&r.centres)||null;MCCAT=(r&&r.at)||null;if(Object.keys(d).length){var im={};((r&&r.centres)||[]).forEach(function(x){im[nm(x.c)]=x.at||""});Object.keys(d).forEach(function(c){var sv=d[c];if(!sv)return;var cur=DC[c],sat=im[nm(c)]||"";if(!cur||!cur.__at||(sat&&sat!==cur.__at)){try{sv.__at=sat}catch(e){}DC[c]=sv}if(sv&&sv.leads&&sv.leads.length)okLeads+=sv.leads.length})}}catch(e){}
+  if(!quiet){cb&&cb(null)}
+  return okLeads};
+ var direct=function(){try{var t="";try{t=sessionStorage.getItem("ap.tok")||""}catch(e){}if(!t)return;fetch("https://infinity-performance-hub-data.pages.dev/api/rpc?r="+Date.now().toString(36),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fn:"getMccData",args:[t]})}).then(function(r){return r.json()}).then(function(j){var v=(j&&j.ok&&j.v)?j.v:null;if(v&&v.data){if(apply(v,true)){try{render()}catch(e){}}}}).catch(function(){})}catch(e){}};
+ try{window.GSR().withSuccessHandler(function(r){var n=apply(r,false);if(!n)direct()}).withFailureHandler(function(e){direct();cb&&cb(String(e&&e.message||e))}).getMccData()}catch(e){direct();cb&&cb(String(e))}}
+
 /* centre cache is per signed-in user: never let one user see centres cached by another */
 function scopeDC(){try{var me=window.ME;if(!me)return;
  if(DCu&&me.email&&DCu!==me.email)DC={};

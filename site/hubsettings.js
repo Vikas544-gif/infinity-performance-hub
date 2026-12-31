@@ -76,7 +76,16 @@
   function hhmm(iso) {
     if (!iso) return '';
     var d = new Date(iso);
-    return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    if (isNaN(d.getTime())) return '';
+    var t = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    /* build 312c: only the clock time was shown, so an old read after midnight looked like a
+       time in the future ("pre-warmed 10:04 am" at 12:50 am). Anything not from today carries its day. */
+    var ist = new Date(Date.now() + 19800000), dd = new Date(d.getTime() + 19800000);
+    var same = ist.getUTCFullYear() === dd.getUTCFullYear() && ist.getUTCMonth() === dd.getUTCMonth() && ist.getUTCDate() === dd.getUTCDate();
+    if (same) return t;
+    var y = new Date(ist.getTime() - 86400000);
+    var yest = y.getUTCFullYear() === dd.getUTCFullYear() && y.getUTCMonth() === dd.getUTCMonth() && y.getUTCDate() === dd.getUTCDate();
+    return (yest ? 'yesterday ' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ') + t;
   }
   var bar = null, btn = null, txt = null, info = null, busy = false;
   function build() {

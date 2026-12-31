@@ -938,7 +938,7 @@ const RSHARE = new Map();
    The cache key carries the build and the range, so a new build never serves old data and
    one range never answers for another. No D1, no copy - cache only. */
 const RS_TTL_MS = 12 * 60 * 1000;
-const RS_BUILD = "b208";
+const RS_BUILD = "b278";
 function rsHash(t) {
   let h = 5381;
   for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
@@ -6206,8 +6206,13 @@ export default {
          CORS headers, so the browser reported "Failed to fetch" and the page said "The server
          did not answer" - the real error was invisible. Now it comes back as JSON. */
       let resp = null;
+      /* build 278 (1 Jan 00:53): the payload cache key left the login out, so a restricted
+         login's cut-down answer (a TL login gets its own centres only, sometimes no leads at all)
+         was cached and then served to the owner for the whole TTL - that is why the 360 Report
+         suddenly said "No data for All centres yet" while the KV copies were complete. The key
+         now carries a hash of the session token. */
       const pcKey = (PC_FNS[rpcFn] && rpcRest && rpcRest.indexOf("__peek") < 0)
-        ? ("pc:" + RS_BUILD + ":" + rpcFn + ":" + rsHash(rpcRest)) : "";
+        ? ("pc:" + RS_BUILD + ":" + rpcFn + ":" + rsHash(rpcRest) + ":" + rsHash("t" + rpcTok).slice(0, 12)) : "";
       if (pcKey) {
         const hitPc = await pcGet(pcKey);
         if (hitPc) resp = new Response(hitPc, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
