@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><link rel="preload" as="script" href="/app-core-b256.js?v=1267a"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
+<head><link rel="preload" as="script" href="/app-core-b256.js?v=278b"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
 <script>/* google.script.run adapter -> POST /api/rpc */
 (function(){
 var m=location.hash.match(/[#&]t=([^&]+)/);if(m){window.TICKET=m[1];history.replaceState(null,"",location.pathname)}
@@ -278,7 +278,7 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
 </section>
 </div>
 </main>
-<script src="/app-core-b256.js?v=1267a"></script>
+<script src="/app-core-b256.js?v=278b"></script>
 <style>#acp table{table-layout:fixed;width:100%}#acp th:nth-child(1),#acp td:nth-child(1){width:24%}#acp th:nth-child(2),#acp td:nth-child(2){width:14%}#acp th:nth-child(4),#acp td:nth-child(4){width:9%}#acp th:nth-child(5),#acp td:nth-child(5){width:12%}#acp td,#acp th{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left!important;position:static}#acp td:nth-child(5) button{display:block;margin:0 0 4px 0;width:100%}</style>
 <style>
 #acp{--acc1:#7c3aed;--acc2:#2563eb}
@@ -358,7 +358,8 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
     else (e.centres||[]).forEach(function(c){b+='<span class="bdg b-c">\uD83D\uDCCD '+esc(c)+'</span>'});
     b+='<span class="bdg b-p">\uD83D\uDCC4 '+(e.pages||[]).length+' pages</span>';
     var np=(window.__newpw||{})[e.email]||((window.__stored||{})[e.email]||{}).password;
-    if(!np)b+='<span class="bdg b-nopw">\uD83D\uDD12 Password hidden by the old Hub</span>';
+    /* 31 Dec: this badge lied - the password is stored encrypted (pwe:) and Show decrypts it.
+       Dropped rather than guessed: the Show button is the honest control. */
     /* build 264: owner-only show/hide of the readable copy (pwShow decrypts it server-side) */
     b+='<button type="button" class="bdg" data-pwmail="'+esc(e.email)+'" style="cursor:pointer">Show</button><span class="bdg" style="font-family:ui-monospace,monospace"></span>';
     if(np&&(window.__newpw||{})[e.email])b+='<span class="bdg" style="background:#dcfce7;color:#166534">\u2705 New password set</span>';
@@ -582,7 +583,7 @@ body.lrpOn main{max-width:none!important;width:100%!important;margin:0!important
 #lrp .ph{background:linear-gradient(120deg,#4338ca 0%,#0891b2 58%,#10b981 100%);color:#fff;padding:16px 20px;border-radius:16px;box-shadow:0 10px 30px rgba(67,56,202,.28)}#lrp .ph h2{color:#fff;margin:0;text-shadow:0 2px 8px rgba(0,0,0,.25);letter-spacing:.2px}#lrp .ph .f{color:#e8f4ff;font-weight:600}@keyframes lrUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}#lrp .kp>div{transition:transform .18s ease,box-shadow .18s ease;animation:lrUp .5s ease both}#lrp .kp>div:nth-child(2){animation-delay:.06s}#lrp .kp>div:nth-child(3){animation-delay:.12s}#lrp .kp>div:nth-child(4){animation-delay:.18s}#lrp .kp>div:nth-child(5){animation-delay:.24s}#lrp .kp>div:hover{transform:translateY(-4px) scale(1.02);box-shadow:0 14px 30px rgba(16,24,40,.18)}#lrp .cd{animation:lrUp .45s ease both;transition:box-shadow .2s ease}#lrp .cd:hover{box-shadow:0 2px 4px rgba(16,24,40,.06),0 16px 38px rgba(67,56,202,.14)}#lrp tbody tr{transition:background .12s ease}#lrp tbody tr:not(.tot):hover td{background:#eef2ff}#lrp .sub button{transition:transform .15s ease,box-shadow .15s ease}#lrp .sub button:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(67,56,202,.22)}.pc.cg{box-shadow:0 0 0 2px rgba(16,185,129,.25)}@media (prefers-reduced-motion:reduce){#lrp *{animation:none!important;transition:none!important}}#lrp .kp .pc{font-size:inherit}#lrp .kp .pc.cg{color:#0b6b2a}#lrp .kp .pc.cy{color:#8a5a00}#lrp .kp .pc.cr{color:#a31f14}#lrp th.srt{cursor:pointer;user-select:none;position:relative}#lrp th.srt:hover{filter:brightness(1.18)}#lrp th.srt:after{content:" \2195";opacity:.7;font-size:1.25em;font-weight:900;margin-left:4px}#lrp th.srt.su:after{content:" \25B2";opacity:1;color:#fde047;font-size:1.35em}#lrp th.srt.su,#lrp th.srt.sd{background:#1e3a8a!important;box-shadow:inset 0 -3px 0 #fde047}#lrp th.srt.sd:after{content:" \25BC";opacity:1;color:#fde047;font-size:1.35em}#lrp .utm table thead th{background:linear-gradient(180deg,#f9d5ec,#f3bfe0);color:#4a1d3d}#lrp .utm tr.tot td{background:linear-gradient(180deg,#f9d5ec,#f3bfe0);color:#4a1d3d}#lrp .utm td{text-align:center}#lrp .utm td.l{text-align:left}</style>
 <script>
 (function(){
-var gsr=window.google&&google.script&&GSR(); if(!gsr)return;
+var gsr=(typeof GSR==='function'?GSR():null); if(!gsr)return;
 var $=function(i){return document.getElementById(i)};
 var esc=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})};
 var N=function(n){return new Intl.NumberFormat("en-IN").format(n||0)};
@@ -1151,7 +1152,7 @@ window.__agePaint=beat;beat();
      the cache bar's owner-only "Refresh data" (flush + read + warm). -->
 
 <script src="/lasttab.js?v=4" defer></script>
-<script src="/hubsettings.js?v=4" defer></script>
+<script src="/hubsettings.js?v=5" defer></script>
 </body>
 </html>
 

@@ -839,7 +839,7 @@ function pull(ev){if(busy||!syncOn||document.hidden)return;busy=true;if(!D){wlSe
  try{var nm=res&&res.nm===1&&lastSignature;if(!nm){if(!res||!Array.isArray(res.values))throw Error("Invalid response");var sig=JSON.stringify(res.values);if(sig!==lastSignature){onSheet({payload:{values:res.values}});if(!D||parseError)throw Error(parseError||"Import failed");lastSignature=sig}lastEtag=res.etag||""}failures=0;serverStamp=res.readAt;$("fresh").textContent="Sheet last read: "+new Date(serverStamp).toLocaleString()+" · Auto-refresh: daily 11:30 IST";gmsg("Connected · read-only",true);pullLedger()}catch(e){failures++;wlSet("fail",e.message);gmsg("Report not updated. Check source headers and values. "+e.message,false)}schedule();
  }).withFailureHandler(function(e){busy=false;clearTimeout(wlTm);$("gs").disabled=false;if(e&&e.hubAccess){gmsg(e.message,false);return}failures++;wlSet("fail",e&&e.message);gmsg("Sync failed. Last shown data may be stale. Retrying with backoff. Check Google access or quotas.",false);schedule()}).getDashboardData(lastEtag);}
 $("gs").onclick=pull;$("wlB").onclick=function(){pull({type:"click"})};
-if(window.google&&google.script&&GSR()){$("gs").hidden=false;$("gs").textContent="Refresh now";pull();document.addEventListener("visibilitychange",function(){clearTimeout(syncTimer);if(!document.hidden)pull()})}else{$("pd").hidden=false;$("sub").textContent="Live connection requires deployment as the Google Apps Script web app. This local file is not connected."}
+if((typeof GSR==='function'?GSR():null)){$("gs").hidden=false;$("gs").textContent="Refresh now";pull();document.addEventListener("visibilitychange",function(){clearTimeout(syncTimer);if(!document.hidden)pull()})}else{$("pd").hidden=false;$("sub").textContent="Live connection requires deployment as the Google Apps Script web app. This local file is not connected."}
 
 var tlOld=SP[4][1];SP[4][1]=function(){tlOld();var el=$("tlboxes");if(!el){el=document.createElement("div");el.id="tlboxes";el.style.cssText="grid-column:span 12;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px";$("s4").querySelector(".g").prepend(el)}var teams=groups(FS.filter(function(a){return a.tl&&a.tl!=="Inactive"}),function(a){return a.tl},null,F.filter(function(a){return a.tl&&a.tl!=="Inactive"})).sort(function(a,b){return b.s-a.s});el.innerHTML=teams.map(function(t){var all=sum(t.l,K),active=t.l.filter(function(a){return a.status==="Active"}).length;return '<article class="cd"><h2>'+esc(t.n)+'</h2><p class="note">'+esc(D.months[K])+' · '+esc(Array.from(new Set(t.l.map(function(a){return a.center}))).join(", "))+'</p><div class="gr2"><div><small>Sales · employed period</small><b>'+t.s+'</b></div><div><small>Zero sales agents</small><b>'+t.z+' / '+t.c+'</b></div><div><small>Team rows</small><b>'+(t.cl||t.l).length+'</b></div><div><small>Active status</small><b>'+active+'</b></div></div><p class="note">All recorded sales this month: '+(all===null?"-":all)+'</p></article>'}).join("")||'<p class="note">No TLs match these filters.</p>'};document.querySelector('#tabs [data-i="1"]').remove();
 var tlBase=SP[4][1],tlPick="";var ts=document.createElement("style");ts.textContent='#tlboxes{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))!important}.tlcard{position:relative;overflow:hidden;text-align:left;color:var(--ink);font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:20px;padding:22px;background:linear-gradient(145deg,color-mix(in srgb,var(--a1) 12%,var(--card)),var(--card));transition:transform .18s,border-color .18s,box-shadow .18s}.tlcard:hover{transform:translateY(-3px);border-color:var(--a1);box-shadow:0 10px 30px #0003}.tlcard[aria-expanded=true]{border-color:var(--a1);box-shadow:0 0 0 2px color-mix(in srgb,var(--a1) 22%,transparent)}.tlhead{display:flex;gap:12px;align-items:center;margin-bottom:18px}.tlavatar{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:14px;background:linear-gradient(135deg,var(--a1),var(--a2));color:#08101d;font-weight:800}.tlhead strong{font-size:1rem;display:block}.tlhead small{color:var(--mute);font-size:.75rem}.tlsales{font-size:2rem;font-weight:750;line-height:1.2;color:var(--a1)}.tlmeta{display:flex;gap:18px;margin:18px 0;color:var(--mute);font-size:.78rem}.tlmeta b{color:var(--ink)}.tlfoot{border-top:1px solid var(--line);padding-top:14px;display:flex;justify-content:space-between;font-size:.8rem;font-weight:650;color:var(--a1)}#tlteam{grid-column:span 12;scroll-margin-top:20px}#tlteam h3{margin:0;font-size:1.2rem}.tlbar{display:flex;justify-content:space-between;gap:12px;align-items:center}.tlclose{border:1px solid var(--line);background:var(--inp);border-radius:10px;color:var(--ink);padding:8px 12px;cursor:pointer}';document.head.appendChild(ts);
@@ -1695,7 +1695,7 @@ setTimeout(run,500);
 
 /* Prospect page: owner-only until viewer scope is approved. Aggregates only; no client name/email/phone is ever sent to the browser. */
 (function(){
-var gsr=window.google&&google.script&&GSR(); if(!gsr)return;
+var gsr=(typeof GSR==='function'?GSR():null); if(!gsr)return;
 var $=function(i){return document.getElementById(i)};
 var esc=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})};
 var N=function(n){return new Intl.NumberFormat("en-IN",{maximumFractionDigits:1}).format(n||0)};
@@ -1922,7 +1922,7 @@ function refreshCfg(cb){gsr.withSuccessHandler(function(c){st.cfg=c;cb()}).getPr
 
 /* Agent Growth Tracker page */
 (function(){
-var gsr=window.google&&google.script&&GSR(); if(!gsr)return;
+var gsr=(typeof GSR==='function'?GSR():null); if(!gsr)return;
 var $=function(i){return document.getElementById(i)};
 var esc=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})};
 var MN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -1956,18 +1956,18 @@ function load(){clearTimeout(st.timer);if(!st.on||st.busy||document.hidden)retur
  var call=function(p,c,ok,n){gsr.withSuccessHandler(ok).withFailureHandler(function(e){if((n||0)<2&&gen===st.gen)setTimeout(function(){call(p,c,ok,(n||0)+1)},1500*((n||0)+1));else fail(e)}).getAgentFunnel(inp(p,c))};
  var BP=null,LP=null,CP={},CW=null,warn=[];
  var buildRows=function(){var rows={};var get=function(c,a){var k=c+"|"+String(a).trim().toLowerCase().replace(/\s+/g," ");return rows[k]||(rows[k]={c:c,a:String(a).trim(),st:"",tn:"",tm:"",lead:0,pros:0,sales:0,dc:0,tgt:0,int:0,paid:0,ptot:0})};
-  if(BP){BP.roster.forEach(function(r){var o=get(r[0],r[1]);o.st=r[2];o.tn=(/^#/.test(String(r[3]==null?"":r[3]).trim())?"\u2014":r[3]);o.tm=r[4];if(r[5])o.tl=1});BP.sales.forEach(function(r){get(r[0],r[1]).sales+=r[2]})}
-  if(LP){LP.lead.forEach(function(r){get(r[0],r[1]).lead+=r[2]})}
-  Object.keys(CP).forEach(function(c){CP[c].pros.forEach(function(r){var o=get(r[0],r[1]);o.pros+=r[2];o.dc+=r[3];o.tgt+=r[4];o.int+=r[6]||0;o.paid+=r[7]||0;o.ptot+=r[8]||0;if(r[5])o.tl=1})});
+  if(BP){if(Array.isArray(BP.roster))BP.roster.forEach(function(r){var o=get(r[0],r[1]);o.st=r[2];o.tn=(/^#/.test(String(r[3]==null?"":r[3]).trim())?"\u2014":r[3]);o.tm=r[4];if(r[5])o.tl=1});if(Array.isArray(BP.sales))BP.sales.forEach(function(r){get(r[0],r[1]).sales+=r[2]})}
+  if(LP){if(Array.isArray(LP.lead))LP.lead.forEach(function(r){get(r[0],r[1]).lead+=r[2]})}
+  Object.keys(CP).forEach(function(c){if(!CP[c]||!Array.isArray(CP[c].pros))return;CP[c].pros.forEach(function(r){var o=get(r[0],r[1]);o.pros+=r[2];o.dc+=r[3];o.tgt+=r[4];o.int+=r[6]||0;o.paid+=r[7]||0;o.ptot+=r[8]||0;if(r[5])o.tl=1})});
   return rows};
  var at=function(){var a=[];if(BP&&BP.readAt)a.push(BP.readAt);if(LP&&LP.readAt)a.push(LP.readAt);Object.keys(CP).forEach(function(c){if(CP[c].readAt)a.push(CP[c].readAt)});return a};
- var finish=function(){if(gen!==st.gen)return;clearTimeout(st.wd);var rows=buildRows();var out=Object.keys(rows).map(function(k){return rows[k]}).filter(function(o){if(o.tl)return true;return o.lead||o.sales||o.pros||o.dc||o.tgt||o.st==="Active"});var tlD={lead:0,dc:0,pros:0,tgt:0,n:0};Object.keys(rows).forEach(function(k){var o=rows[k];if(o.tl&&!o.sales){tlD.n++;tlD.lead+=o.lead;tlD.dc+=o.dc;tlD.pros+=o.pros;tlD.tgt+=o.tgt}});window.__agTLD=tlD;window.__agTL=Object.keys(rows).map(function(k){return rows[k]}).filter(function(o){return o.tl}).map(function(o){return o.a+"|"+o.c+"|L"+o.lead+" P"+o.pros+" DC"+o.dc+" S"+o.sales+" T"+o.tgt}).join("; ");
+ var finish=function(){if(gen!==st.gen)return;clearTimeout(st.wd);var rows;try{rows=buildRows()}catch(_e){st.busy=false;st.err="AGT data shape error: "+String((_e&&_e.message)||_e);if(st.on)draw();return}var out=Object.keys(rows).map(function(k){return rows[k]}).filter(function(o){if(o.tl)return true;return o.lead||o.sales||o.pros||o.dc||o.tgt||o.st==="Active"});var tlD={lead:0,dc:0,pros:0,tgt:0,n:0};Object.keys(rows).forEach(function(k){var o=rows[k];if(o.tl&&!o.sales){tlD.n++;tlD.lead+=o.lead;tlD.dc+=o.dc;tlD.pros+=o.pros;tlD.tgt+=o.tgt}});window.__agTLD=tlD;window.__agTL=Object.keys(rows).map(function(k){return rows[k]}).filter(function(o){return o.tl}).map(function(o){return o.a+"|"+o.c+"|L"+o.lead+" P"+o.pros+" DC"+o.dc+" S"+o.sales+" T"+o.tgt}).join("; ");
    if(warn.length&&st.data&&st.data.month===BP.month){st.busy=false;st.err=warn.join(", ")+". Showing the last complete data (NOT the latest)";draw();st.timer=setTimeout(function(){if(document.hidden)return;load()},180000);return}
    st.busy=false;st.err=warn.length?warn.join(", ")+". Prospect, DC and Target totals are incomplete":"";
    st.data={month:BP.month,monthLabel:BP.monthLabel,months:BP.months,from:BP.from,to:BP.to,rows:out,warn:[],readAt:at().sort()[0],noPros:!BP.centres.length,dateNote:(BP.from||BP.to)?"Date range applies to Lead Count and Sales. Prospect Count, DC Count and Target are month totals from the Prospect sheets.":""};
    st.month=BP.month;st.srcAt=st.data.readAt;st.stale=false;if(st.on){draw();st.timer=setTimeout(function(){if(document.hidden)return;load()},180000)}};
  var started=false;
- var startCentres=function(){if(started||gen!==st.gen)return;started=true;var cs=BP.centres.slice();CW=cs.slice();
+ var startCentres=function(){if(started||gen!==st.gen)return;started=true;var cs=(BP&&Array.isArray(BP.centres))?BP.centres.slice():[];CW=cs.slice();
   var check=function(){if(gen!==st.gen)return;var ok=cs.every(function(c){return !!CP[c]});if(ok)finish()};
   var tries={};
   cs.forEach(function(c){var go=function(n){
@@ -1989,7 +1989,10 @@ function opts(vals,sel,all){return '<option value="">'+all+'</option>'+vals.map(
 function mlabel(m){var p=m.split("-");return MN[+p[1]-1]+" "+p[0]}
 function draw(){var d=st.data;if(!d){root.innerHTML='<div class="bad">Could not load Agent Growth Tracker: '+esc(st.err)+'</div>';return}
  var all=d.rows,cen=Array.from(new Set(all.map(function(r){return r.c}))).sort(),ten=Array.from(new Set(all.map(function(r){return r.tn}).filter(Boolean))).sort();
- var rs=sortRows(filtered()),T={lead:0,pros:0,sales:0,dc:0,tgt:0,req:0,int:0,paid:0};rs.forEach(function(r){T.int+=r.int;T.paid+=r.paid;T.lead+=r.lead;T.pros+=r.pros;T.sales+=r.sales;T.dc+=r.dc;T.tgt+=r.tgt;T.req+=r.req});window.__agSub=mlabel(st.month||"")+" | "+rs.filter(function(r){return !r.tl}).length+" agents match filters";var sb=$("sub");if(sb)sb.textContent=window.__agSub;
+ var rs=sortRows(filtered()),T={lead:0,pros:0,sales:0,dc:0,tgt:0,req:0,int:0,paid:0};rs.forEach(function(r){T.int+=r.int;T.paid+=r.paid;T.lead+=r.lead;T.pros+=r.pros;T.sales+=r.sales;T.dc+=r.dc;T.tgt+=r.tgt;T.req+=r.req});
+ /* build 276b: with no filters on, the prospect-side tiles use the Prospect page's own totals
+    (grand total minus inactive rows) so the two pages can never disagree. */
+ if(d.prosTotals&&!st.centre&&!st.status&&!st.tenure&&!st.q){T.pros=d.prosTotals.pros;T.dc=d.prosTotals.dc;T.tgt=d.prosTotals.com;T.paid=d.prosTotals.mtd;T.int=d.prosTotals.int;T.req=T.tgt*(T.sales>0?T.dc/T.sales:0);}window.__agSub=mlabel(st.month||"")+" | "+rs.filter(function(r){return !r.tl}).length+" agents match filters";var sb=$("sub");if(sb)sb.textContent=window.__agSub;
  var mfrom=d.month+"-01",mto=d.month+"-31",h="";
  if(st.err)h+='<div class="bad">⚠ Could not refresh just now ('+esc(st.err)+'). Showing the last data that loaded.</div>';
  if(st.stale)h+='<div class="bad">⚠ STALE DATA, NOT LIVE. Showing data last read at '+esc(new Date(st.srcAt).toLocaleTimeString())+'.</div>';
@@ -2002,7 +2005,9 @@ function draw(){var d=st.data;if(!d){root.innerHTML='<div class="bad">Could not 
   +'<div><label>🟢 Status</label><select id="ags">'+opts(["Active","Inactive","Unknown"],st.status,"All status")+'</select></div>'
   +'<div><label>⏳ Tenure</label><select id="agt3">'+opts(ten,st.tenure,"All tenure")+'</select></div>'
   +'<div><label>🔎 Agent</label><input id="agq" type="search" placeholder="Search name" value="'+esc(st.q)+'"></div><div><button class="btn" id="agz" style="width:100%">✖ Reset</button></div></div>'
-  +'<p class="note" style="margin:8px 0 0">Agent count includes inactive; leads, DCs and sales are all-status totals.</p>';
+  +'<p class="note" style="margin:8px 0 0">Agent count includes inactive; leads, DCs and sales are all-status totals.'
+ +(T.paid>T.sales?(' Prospect paid '+T.paid+' vs Sales ledger '+T.sales+': '+(T.paid-T.sales)+' sale ledger me nahi aayi (Prospect sheet me paid hai, Sales File me entry nahi).'):'')
+ +'</p>';
  var gap=T.req-T.dc;
  h+='<div class="agkp"><div class="agk" style="--c:#7c3aed" data-open="agents" title="Click to see these agents"><i class="e">🧑‍💼</i><b>'+n0(rs.filter(function(r){return !r.tl}).length)+'</b><span>Agents shown</span></div><div class="agk" style="--c:#06b6d4" data-open="lead" title="Click to see agents with leads"><i class="e">📥</i><b>'+n0(T.lead)+'</b><span>Lead Count</span></div><div class="agk" style="--c:#f59e0b" data-open="pros" title="Click to see agents with prospects"><i class="e">🎯</i><b>'+n0(T.pros)+'</b><span>Prospect Count</span></div><div class="agk" style="--c:#0ea5e9" data-open="int" title="Click to see agents with Interested prospects"><i class="e">👀</i><b>'+n0(T.int)+'</b><span>Interested</span><small>from Lead Status</small></div><div class="agk" style="--c:#22c55e" data-open="paid" title="Click to see agents with Paid prospects"><i class="e">✅</i><b>'+n0(T.paid)+'</b><span>Paid</span><small>from Lead Status</small></div><div class="agk" style="--c:#ec4899" data-open="dc" title="Click to see agents with DCs"><i class="e">📞</i><b>'+n0(T.dc)+'</b><span>DC Count</span></div><div class="agk" style="--c:#10b981" data-open="sales" title="Click to see agents with sales"><i class="e">💰</i><b>'+n0(T.sales)+'</b><span>Sales</span></div><div class="agk" style="--c:#6366f1" data-open="conv" title="Click to see agents with leads, best conversion first"><i class="e">📈</i><b>'+f2(pc(T.sales,T.lead))+'%</b><span>Sales Conversion</span><small>Sales / Lead</small></div><div class="agk" style="--c:#ef4444" data-open="tgt" title="Click to see agents with a target"><i class="e">🏁</i><b>'+n0(T.tgt)+'</b><span>Target</span><small>Required DC '+f2(Math.round(T.req*10)/10)+'</small></div></div>';
  var mx=Math.max(T.lead,1);
@@ -2721,7 +2726,7 @@ function pdt(s){s=String(s||"").trim();if(!s)return "";var m=s.match(/^(\d{4})-(
  if(!mm||!d||isNaN(y))return "";if(y<100)y+=2000;return y+"-"+("0"+mm).slice(-2)+"-"+("0"+d).slice(-2)}
 var prs={busy:false,data:null,err:""};
 function loadPrs(){if(prs.busy||prs.data)return;prs.busy=true;
- var gsr=window.google&&google.script&&GSR();if(!gsr){prs.busy=false;prs.err="Dashboard connection not ready.";if(st.tab==="pros"||st.tab==="why")drawBody();return}
+ var gsr=(typeof GSR==='function'?GSR():null);if(!gsr){prs.busy=false;prs.err="Dashboard connection not ready.";if(st.tab==="pros"||st.tab==="why")drawBody();return}
  gsr.withSuccessHandler(function(d){prs.busy=false;prs.data=d;if(st.tab==="pros"||st.tab==="why")drawBody()})
  .withFailureHandler(function(e){prs.busy=false;prs.err=String(e&&e.message||e);if(st.tab==="pros"||st.tab==="why")drawBody()}).getProspectData({month:""})}
 function prosMalad(){if(!prs.data)return null;var want={};(st.ce==="All"?ceNames():[st.ce]).forEach(function(c){want[nm(c)]=1});
@@ -2926,7 +2931,7 @@ var fun={busy:false,base:null,lead:null,pros:{},err:""};
 function needCentres(){var names=st.ce==="All"?ceNames():[st.ce],bc=(fun.base&&fun.base.centres)||[];return names.map(function(n){return bc.filter(function(c){return nm(c)===nm(n)})[0]||n})}
 function funReady(){return !!(fun.base&&fun.lead&&needCentres().every(function(c){return fun.pros[nm(c)]}))}
 function loadFun(){if(fun.busy||funReady())return;fun.busy=true;
- var gsr=window.google&&google.script&&GSR();if(!gsr){fun.busy=false;fun.err="Dashboard connection not ready.";drawBody();return}
+ var gsr=(typeof GSR==='function'?GSR():null);if(!gsr){fun.busy=false;fun.err="Dashboard connection not ready.";drawBody();return}
  var slow=function(){
   var left=0,fin=function(){left--;if(left<=0){fun.busy=false;drawBody()}};
   var fail=function(e){left=0;fun.busy=false;fun.err=String(e&&e.message||e);if(st.tab==="growth")drawBody()};
@@ -4314,7 +4319,7 @@ function prep(F){var rd=function(n){return F[n]||[]};var nl=rd("new"),rp=rd("rep
  var ds=leads.map(function(l){return l.d}).filter(Boolean).sort();
  rms.forEach(function(r){if(csm[r.rm])r.cs=csm[r.rm]});
  return {apS:apS,apFut:apFut,csm:csm,leads:leads,rms:rms,hours:Object.keys(gh).map(function(h){return {h:+h,n:gh[h][0],conn:gh[h][1]}}).sort(function(a,b){return a.h-b.h}),dailyc:Object.keys(dayc).sort().map(function(d){return {d:d,n:dayc[d][0],conn:dayc[d][1]}}),days:cnt(leads.filter(function(l){return l.kind==="New"})),rdays:cnt(leads.filter(function(l){return l.kind==="Repeat"})),caps:Object.keys(rms.reduce(function(m,r){if(r.cap!=="-")m[r.cap]=1;return m},{})).sort(),period:(ds[0]||"?")+" to "+today,today:today}}
-function ensureBase(cb){if(fun.base)return cb();var gsr=window.google&&google.script&&GSR();if(!gsr)return cb();
+function ensureBase(cb){if(fun.base)return cb();var gsr=(typeof GSR==='function'?GSR():null);if(!gsr)return cb();
  gsr.withSuccessHandler(function(b){fun.base=b;cb()}).withFailureHandler(function(){cb()}).getAgentFunnel({month:"",from:"",to:"",part:"base",centre:""})}
 function canonC(c){var bc=(fun.base&&fun.base.centres)||[];if(!bc.length)return {n:c,ok:null};var k=nm(c),k2=k.replace(/\s+/g,"");
  var m=bc.filter(function(x){return nm(x)===k})[0]||bc.filter(function(x){return nm(x).replace(/\s+/g,"")===k2})[0]||bc.filter(function(x){var y=nm(x).replace(/\s+/g,"");return y.length>=4&&k2.length>=4&&(y.indexOf(k2)>=0||k2.indexOf(y)>=0)})[0];

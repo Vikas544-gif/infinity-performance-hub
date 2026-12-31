@@ -99,6 +99,11 @@
       if (!j || !j.ok) { txt.textContent = 'Sheet data: —'; return; }
       info = j.v || {};
       var when = hhmm(info.oldest);
+      /* build 277b: pages with no cached read (Agent Growth Tracker) used to sit on "reading…"
+         forever. Fall back to the page's own "Sheet last read" line, then to the moment this
+         page loaded and read the sheets. */
+      if (!when) { try { var m = document.body.innerText.match(/Sheet last read:\s*([^\n\u00b7]+)/); if (m) when = m[1].trim(); } catch (e) {} }
+      if (!when) { try { when = new Date(performance.timeOrigin || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }); } catch (e) {} }
       var warm = info.warmAt ? hhmm(info.warmAt) : '';
       txt.textContent = (when ? ('Sheet data read ' + when + ' · Prospect live') : 'Sheet data: reading…')
         + (warm ? (' · pre-warmed ' + warm) : '')

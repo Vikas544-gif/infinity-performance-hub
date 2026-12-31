@@ -47,8 +47,11 @@
       if (!j || !j.ok) { txt.textContent = 'Sheet data: —'; return; }
       info = j.v || {};
       var when = hhmm(info.oldest);
-      txt.textContent = (when ? ('Sheet data read ' + when + ' · Prospect live') : 'Sheet data: reading…')
-;
+      if (!when) { try { var m = document.body.innerText.match(/Sheet last read:\s*([^\n\u00b7]+)/); if (m) when = m[1].trim(); } catch (e) {} }
+      /* build 275b: pages without a "Sheet last read" line (Agent Growth Tracker) still get a
+         real time - the moment this page loaded and read the sheets - instead of "reading…". */
+      if (!when) { try { var t0 = performance.timeOrigin || Date.now(); when = new Date(t0).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }); } catch (e) {} }
+      txt.textContent = (when ? ('Sheet data read ' + when + ' · Prospect live') : 'Sheet data: reading…');
       if (info.owner) btn.style.display = 'inline-block';
     }).catch(function () { txt.textContent = 'Sheet data: —'; });
   }

@@ -1553,6 +1553,205 @@ async function nativeAgentFunnelBase(env, a) {
     srcAt: srcAt, stale: false,
   };
 }
+/* build 230b (31 Dec): the AGT "lead" part is computed natively from the Lead Book
+   (' New lead' + 'Repeat Lead'), the same rows the Lead Report page reads. No upstream
+   worker is involved. Rows are [centre (lowercase), agent name, lead count] for the
+   requested month, which is the shape the AGT page's buildRows() expects. */
+async function nativeAgentFunnelLead(env, a) {
+  const nat = await nativeLeadPayload(env);
+  const D = nat.dict || {};
+  const month = String((a && a.month) || nat.month || "");
+  const cnt = {}, order = [];
+  const add = function (rows) {
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i] || [];
+      const ci = row[0], ai = row[2], di = row[4];
+      if (ci < 0 || ai < 0) continue;
+      const c = D.c[ci], ag = D.a[ai];
+      if (!c || !ag) continue;
+      const iso = D.d[di] || "";
+      if (month && iso.slice(0, 7) !== month) continue;
+      const k = c + "|" + ag;
+      if (cnt[k] === undefined) { cnt[k] = 0; order.push(k); }
+      cnt[k] = cnt[k] + 1;
+    }
+  };
+  add(nat.nw || []);
+  add(nat.rp || []);
+  const lead = order.map(function (k) {
+    const p = k.split("|");
+    return [String(p[0]).toLowerCase(), p[1], cnt[k]];
+  });
+  return { part: "lead", month: month, lead: lead, readAt: new Date().toISOString(), srcAt: nat.srcAt || nat.readAt || "", warn: [] };
+}
+
+/* build 232b (31 Dec): the AGT "pros" part is computed natively from each centre's own
+   Prospect List and Committed Number tabs (the same sheets the Prospect page reads), so no
+   upstream worker and no metadata/merges/grid round trips. One read per tab per centre.
+   Row shape the AGT page expects:
+     [centre, agent, prospect count, DC count, target, tlFlag, interested, paid, prospect total]
+   paid  = Lead Status "paid"; interested = Lead Status starting "interested" or "paid"
+   (the same rule the Prospect page uses). DC and target come from the Committed Number tab
+   (columns J and K, the same ones prosBuildOne uses). */
+const AF_PROS_SPEC = {
+  "Malad": ["1CQydUJbexeghK2ZqgUgsqwOR5dbONZqGqVP2ZNIQtPo", "Prospect List -Dec", "Committed Number - Dec"],
+  "Navi Mumbai": ["1BQkcXGUBuemWUUEDvmu5ZlCqyLINSMz4-YeM-MPv1PI", "Prospect List-Dec", "Committed Number-Dec"],
+  "Pune": ["1pHmVxqjzUmxqG5KOs9hrQUlb3_IXSCwgSxI6EukMhpU", "Prospect List-Dec", "Committed Number- Dec"],
+  "Thane": ["17Zj-jvjlwRfR6dsVGY8zG1lnqu7iF_oEeIPoyMoYcFE", "Prospect List-Dec", "Committed Number -Dec"]
+};
+async function nativeAgentFunnelPros(env, a) {
+  /* build 234b (31 Dec): the AGT prospect side must show the SAME numbers as the Prospect
+     page. That page computes its tiles as the grid grand-total row MINUS the inactive rows,
+     where a row is inactive when its TL block name contains "inactive" or the counsellor name
+     cell is red (r>=200, g<=60, b<=60). Verified against the live page: 435 committed /
+     230 MTD converts / 1790 MTD DCs. Same rule here, per agent. */
+  const centre = String((a && a.centre) || "").trim();
+  const nowIso = new Date().toISOString();
+  const spec = AF_PROS_SPEC[centre];
+  if (!spec) return { part: "pros", centre: centre, pros: [], err: [centre || "?"], readAt: nowIso };
+  const S = function (v) { return String(v === undefined || v === null ? "" : v).trim(); };
+  const NUM = function (v) { const n = Number(String(v === undefined || v === null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; };
+  const isRedCell = function (h) {
+    if (!h || typeof h !== "string" || h.length < 7) return false;
+    const r = parseInt(h.substr(1, 2), 16), g = parseInt(h.substr(3, 2), 16), b = parseInt(h.substr(5, 2), 16);
+    return isFinite(r) && r >= 200 && g <= 60 && b <= 60;
+  };
+  let src = null;
+  try {
+    const txt = await prosPayloadFor(env, centre);
+    const j = JSON.parse(txt);
+    src = (j && j.v && j.v.sources && j.v.sources[0]) || null;
+  } catch (e) { src = null; }
+  const agg = {}, order = [];
+  const get = function (name) {
+    const k = name.toLowerCase();
+    if (!agg[k]) { agg[k] = { name: name, pros: 0, int: 0, paid: 0, dc: 0, tgt: 0, tl: 0 }; order.push(k); }
+    return agg[k];
+  };
+  if (src && src.grid) {
+    const G = src.grid, H = G.head3 || [], rows = G.rows || [];
+    const hx = function (re) { for (let i = 0; i < H.length; i++) { if (re.test(String(H[i] === undefined || H[i] === null ? "" : (H[i].t !== undefined ? H[i].t : H[i])))) return i; } return -1; };
+    const ci = hx(/committed/i), di = hx(/mtd\s*dc|\bdc\b/i), ni = hx(/counsel+or/i);
+    const inSet = {};
+    let lastTL = "";
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] || {};
+      const c = r.c || [];
+      const t0 = S(c[0]);
+      if (t0) lastTL = t0;
+      if (r.k !== "r") continue;
+      const nm = S(ni >= 0 ? c[ni] : c[2]);
+      if (!nm) continue;
+      if (/inactive/i.test(lastTL) || isRedCell((r.b || [])[0])) inSet[nm.toLowerCase()] = 1;
+    }
+    const prows = src.prospects || [];
+    for (let i = 0; i < prows.length; i++) {
+      const p = prows[i] || [];
+      const nm = S(p[1]);
+      if (!nm || inSet[nm.toLowerCase()]) continue;
+      const st = S(p[3]).toLowerCase();
+      if (!st) continue;
+      const e = get(nm);
+      e.pros++;
+      if (/^(interested|paid)/.test(st)) e.int++;
+      if (st === "paid") e.paid++;
+    }
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] || {};
+      if (r.k !== "r") continue;
+      const c = r.c || [];
+      const nm = S(ni >= 0 ? c[ni] : c[2]);
+      if (!nm || inSet[nm.toLowerCase()]) continue;
+      if (/open pool|center head/i.test(S(c[0]) + " " + nm)) continue;
+      const e = get(nm);
+      if (di >= 0) e.dc = NUM(c[di]);
+      if (ci >= 0) e.tgt = NUM(c[ci]);
+      if (S(c[0]) === nm) e.tl = 1;
+    }
+  } else {
+    /* fallback: read the two tabs directly if the prospect payload failed */
+    const got = await Promise.all([
+      readRange(env, spec[0], "'" + spec[1] + "'!A1:M400").catch(function () { return []; }),
+      readRange(env, spec[0], "'" + spec[2] + "'!A1:X300").catch(function () { return []; })
+    ]);
+    const prow = got[0] || [], crows = got[1] || [];
+    const ph = ((prow[0] || [])).map(function (x) { return S(x).toLowerCase(); });
+    const iRm = ph.indexOf("counsellor name"), iSt = ph.indexOf("lead status");
+    if (iRm >= 0) {
+      for (let i = 1; i < prow.length; i++) {
+        const r = prow[i] || [];
+        const nm = S(r[iRm]);
+        if (!nm) continue;
+        const st = S(iSt >= 0 ? r[iSt] : "").toLowerCase();
+        if (!st) continue;
+        const e = get(nm);
+        e.pros++;
+        if (/^(interested|paid)/.test(st)) e.int++;
+        if (st === "paid") e.paid++;
+      }
+    }
+    for (let i = 3; i < crows.length; i++) {
+      const r = crows[i] || [];
+      if (!r.length) continue;
+      const c0 = S(r[0]), c2 = S(r[2]);
+      if (!c0 && !c2) continue;
+      if (/^total$/i.test(c2) || /grand total/i.test(c2)) continue;
+      if (!c2 || /open pool/i.test(c2) || /open pool/i.test(c0)) continue;
+      const e = get(c2);
+      e.dc = NUM(r[10]);
+      e.tgt = NUM(r[5]);
+      if (c0 && c0 === c2) e.tl = 1;
+    }
+  }
+  const pros = order.map(function (k) {
+    const e = agg[k];
+    return [centre.toLowerCase(), e.name, e.pros, e.dc, e.tgt, e.tl ? 1 : 0, e.int, e.paid, e.pros];
+  });
+  /* totals: the Prospect page's own rule - grand-total row MINUS inactive rows. This is what
+     its tiles show (435 committed / 230 MTD converts / 1790 MTD DCs on 31 Dec), so the AGT
+     tiles use the same numbers instead of a row sum. */
+  let totals = null;
+  try {
+    if (src && src.grid) {
+      const G2 = src.grid, H2 = G2.head3 || [], rows2 = G2.rows || [];
+      const hx2 = function (re) { for (let i = 0; i < H2.length; i++) { if (re.test(String(H2[i] === undefined || H2[i] === null ? "" : (H2[i].t !== undefined ? H2[i].t : H2[i])))) return i; } return -1; };
+      const ci2 = hx2(/committed/i), mi2 = hx2(/mtd\s*conv/i), di2 = hx2(/mtd\s*dc|\bdc\b/i), li2 = hx2(/leads/i), ni2 = hx2(/counsel+or/i);
+      /* exact copy of the Prospect page's prep(): gt = the "Grand Total" T row; a row is
+         inactive when its TL block name contains "inactive", or it sits after a Center Head
+         block, or its name cell (b[0]) or the 4th badge (b[3]) is red. */
+      let gt = null, cur2 = "", afterCH = false;
+      const inRows = [];
+      for (let i = 0; i < rows2.length; i++) {
+        const r = rows2[i] || {};
+        const c = r.c || [];
+        if (r.k === "T") {
+          if (/grand\s*total/i.test(String(c[2] === undefined || c[2] === null ? "" : c[2]))) { gt = r; continue; }
+          if (/center head/i.test(cur2) && !/inactive/i.test(cur2)) afterCH = true;
+          /* the page never counts a T row as an inactive row - it only skips it */
+          continue;
+        }
+        const t = S(c[0]), nm = S(ni2 >= 0 ? c[ni2] : c[2]);
+        if (t) { cur2 = t; afterCH = false; }
+        if (r.k === "L") afterCH = false;
+        const inB = /inactive/i.test(cur2) || afterCH;
+        if (r.k === "L" || (t && t === nm)) {
+          if (inB) inRows.push(r);
+          continue;
+        }
+        if (!nm) continue;
+        const red = isRedCell((r.b || [])[0]) || isRedCell((r.b || [])[3]);
+        if (inB || red) inRows.push(r);
+      }
+      if (gt) {
+        const gv = function (ix) { return ix >= 0 ? NUM((gt.c || [])[ix]) : 0; };
+        const sub = function (ix) { let x = 0; for (let i = 0; i < inRows.length; i++) { x += ix >= 0 ? NUM((inRows[i].c || [])[ix]) : 0; } return x; };
+        totals = { com: gv(ci2) - sub(ci2), mtd: gv(mi2) - sub(mi2), dc: gv(di2) - sub(di2), leads: gv(li2) - sub(li2) };
+      }
+    }
+  } catch (e) { totals = null; }
+  return { part: "pros", centre: centre, pros: pros, totals: totals, err: [], readAt: nowIso, srcAt: nowIso };
+}
+
 async function nativeAgentFunnelText(env, a) {
   return JSON.stringify({ ok: true, v: await nativeAgentFunnelBase(env, a) });
 }
@@ -2328,13 +2527,13 @@ async function pwEncGet(env, email) {
 async function pwStore(env, email, plain, by) {
   /* build 199: passwords live in the Sheet (Hub Settings, key pw:<login>), never in KV.
      KV's daily write limit is what broke login creation, and the owner wants passwords in the sheet. */
+  /* build 227b (31 Dec): the readable copy is written ONLY encrypted (pwe:). The plaintext
+     fallback is gone - a plaintext password must never land in the Sheet. The login itself
+     does not depend on this copy (it checks the salt/hash), so a failed encrypt costs the
+     owner's Show button, never the login. */
   try {
     const okEnc = await pwEncStore(env, email, plain);
-    if (okEnc) return true;
-    /* fall back to the old plaintext key only if encryption could not be written, so a
-       password is never silently lost */
-    const r = await hubSettingsSet(env, "pw:" + String(email).toLowerCase(), String(plain));
-    return !!(r && r.ok);
+    return !!okEnc;
   } catch (e) { return false; }
 }
 async function pwDelete(env, email) {
@@ -2595,6 +2794,18 @@ async function hubSettingsSet(env, key, value) {
   if (!sec) return { ok: false, error: "ACL sheet not configured" };
   try {
     const url = ACL_SHEET_URL + "?s=" + encodeURIComponent(sec) + "&a=settings_set&key=" + encodeURIComponent(key) + "&value=" + encodeURIComponent(value);
+    const r = await fetch(url, { cf: { cacheTtl: 0 } });
+    const j = await r.json().catch(function () { return null; });
+    return (j && j.ok) ? { ok: true } : { ok: false, error: (j && j.error) || "sheet said no" };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+}
+/* build 229b: setting a key to "" left an empty row behind for every deleted login. The
+   Apps Script has a real delete action, so a delete now removes the row instead of blanking it. */
+async function hubSettingsDel(env, key) {
+  const sec = aclSecret(env);
+  if (!sec) return { ok: false, error: "ACL sheet not configured" };
+  try {
+    const url = ACL_SHEET_URL + "?s=" + encodeURIComponent(sec) + "&a=settings_del&key=" + encodeURIComponent(key);
     const r = await fetch(url, { cf: { cacheTtl: 0 } });
     const j = await r.json().catch(function () { return null; });
     return (j && j.ok) ? { ok: true } : { ok: false, error: (j && j.error) || "sheet said no" };
@@ -3118,6 +3329,55 @@ async function onRequest(context) {
   }
   // Build 152: read-only dump of the acl2 record (who has which pages/centres).
   
+  /* build 228b: read-only key listing, so the owner can see exactly which cred:/tl:/pw: rows
+     exist without touching them. Nothing is deleted here. */
+  /* build 229b: owner-only one-off cleanup - removes setting rows for a list of keys. */
+  if (fn === "__settingsDel") {
+    const sdUid = await readSession(context.env, tok);
+    const meSD = sdUid ? await meFor2(context.env, sdUid) : null;
+    if (!meSD || !meSD.owner) return json({ ok: false, error: "No access." }, 200);
+    const keys = Array.isArray((args[1] || {}).keys) ? args[1].keys : [];
+    const done = [], failed = [];
+    for (const k of keys.slice(0, 60)) {
+      const r1 = await hubSettingsDel(context.env, String(k));
+      (r1 && r1.ok) ? done.push(k) : failed.push(k);
+    }
+    return json({ ok: true, v: { done: done.length, failed: failed.length, failedKeys: failed.slice(0, 20) } }, 200);
+  }
+  if (fn === "__range") {
+    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    try {
+      const sid = String((args[1] && args[1].sheet) || SHEET_DASH);
+      const rng = String((args[1] && args[1].range) || "A1:Z20");
+      const rows = await readRange(context.env, sid, rng);
+      return json({ ok: true, v: { range: rng, rows: (rows || []).slice(0, 40) } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+  if (fn === "__tabs") {
+    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    try {
+      const sid = String((args[1] && args[1].sheet) || SHEET_DASH);
+      const tk = await accessToken(context.env);
+      const rr = await gfetch("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(sid) + "?fields=properties.title,sheets(properties(title,gridProperties))", { headers: { authorization: "Bearer " + tk } });
+      const jj = await rr.json();
+      return json({ ok: true, v: { title: (jj.properties || {}).title, tabs: ((jj.sheets || []).map(function (x) { return { t: x.properties && x.properties.title, rows: x.properties && x.properties.gridProperties && x.properties.gridProperties.rowCount }; })) } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+  if (fn === "__kvlist") {
+    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    const pfx = String((args[1] && args[1].prefix) || "");
+    const outL = [];
+    try {
+      let cur = undefined;
+      for (let page = 0; page < 5; page++) {
+        const l = await context.env.KV.list({ prefix: pfx, limit: 1000, cursor: cur });
+        for (const k of l.keys || []) outL.push(k.name);
+        if (l.list_complete) break;
+        cur = l.cursor;
+      }
+      return json({ ok: true, v: { prefix: pfx, count: outL.length, keys: outL.slice(0, 200) } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
   if (fn === "__kvstats") {
     if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
     const out2 = { keys: 0, bytes: 0, byPrefix: {}, biggest: [] };
@@ -4300,7 +4560,10 @@ async function onRequest(context) {
 
   // build 196: the four slow pages are served from today's snapshot (owner only; a
   // restricted login keeps the live path so centre scoping still applies).
-  if (DAYSNAP[fn] && !FORCE && OWNER_ALIAS[uid] && !(args[1] && args[1].__snapbuild)) {
+  /* build 231b: the AGT lead/pros/all parts are now computed natively, so they must not be
+     served from the day snapshot (it still holds the build-225 empty-lead payload). */
+  const AF_NS = fn === "getAgentFunnel" && /^(lead|pros|plist|all)$/.test(String((args[1] && args[1].part) || ""));
+  if (DAYSNAP[fn] && !FORCE && !AF_NS && OWNER_ALIAS[uid] && !(args[1] && args[1].__snapbuild)) {
     const _dk = daySnapKey(fn, args);
     const _ds = await daySnapGet(context.env, _dk);
     if (_ds) {
@@ -4334,7 +4597,7 @@ async function onRequest(context) {
         if (hit) {
           const rec = await hit.json();
           if (rec && rec.t && Date.now() - rec.t < 60000 && rec.text) {
-            return new Response(rec.text, { status: 200, headers: { "content-type": "application/json", "x-pros-cache": "hit" } });
+            return new Response(rec.text, { status: 200, headers: Object.assign({ "content-type": "application/json", "x-pros-cache": "hit", "cache-control": "no-store" }, cors()) });
           }
         }
       } catch (e) {}
@@ -4342,7 +4605,7 @@ async function onRequest(context) {
       try {
         waitUntil(caches.default.put(pkey, new Response(JSON.stringify({ t: Date.now(), text: payload }), { headers: { "content-type": "application/json" } })).catch(function() {}));
       } catch (e) {}
-      return new Response(payload, { status: 200, headers: { "content-type": "application/json", "x-pros-cache": "miss" } });
+      return new Response(payload, { status: 200, headers: Object.assign({ "content-type": "application/json", "x-pros-cache": "miss", "cache-control": "no-store" }, cors()) });
     } catch (e) {}
   }
   if (fn === "getDashboardData" && context.env.NATIVE_DASH !== "0") {
@@ -4657,8 +4920,11 @@ async function onRequest(context) {
     try { await pwDelete(context.env, emD); res.pw = true; } catch (e) {}
     /* build 218: deleting a login must also blank its readable copy in the Sheet (encrypted
        pwe: and the older plaintext pw:), otherwise the password outlives the account. */
-    try { await hubSettingsSet(context.env, "pwe:" + emD, ""); res.pweCleared = true; } catch (e) {}
-    try { await hubSettingsSet(context.env, "pw:" + emD, ""); res.pwCleared = true; } catch (e) {}
+    try { const d1 = await hubSettingsDel(context.env, "pwe:" + emD); res.pweCleared = !!(d1 && d1.ok); } catch (e) {}
+    try { const d2 = await hubSettingsDel(context.env, "pw:" + emD); res.pwCleared = !!(d2 && d2.ok); } catch (e) {}
+    /* build 227b/229b: the TL note row goes with the login too, and all three rows are removed
+       from the Sheet rather than left blank. */
+    try { const d3 = await hubSettingsDel(context.env, "tl:" + emD); res.tlCleared = !!(d3 && d3.ok); } catch (e) {}
     try { await cPut("me/" + emD, "", 1); } catch (e) {}
     if (!sheetRevoked) return json({ ok: false, error: "Sheet row delete/disable failed - the login may still work from the Sheet. Try again.", v: res }, 200);
     return json({ ok: true, v: res }, 200);
@@ -4811,24 +5077,48 @@ async function onRequest(context) {
      on its 12 s watchdog with "The sheets did not answer in time". They now answer with an
      empty, valid shape plus a warn line, so the page draws the roster and sales it has and
      says plainly which totals are missing. No numbers are invented. */
+  if (fn === "__nativeLeadPart") {
+    try { return json({ ok: true, v: await nativeAgentFunnelLead(context.env, args[1] || {}) }, 200); }
+    catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
   if (fn === "getAgentFunnel") {
     const afPart = String((args[1] && args[1].part) || "base");
     if (afPart === "lead") {
-      return json({ ok: true, v: { part: "lead", lead: [], readAt: new Date().toISOString(), warn: ["Lead totals are not built yet"] } }, 200);
+      try { return json({ ok: true, v: await nativeAgentFunnelLead(context.env, (args[1] && typeof args[1] === "object") ? args[1] : {}) }, 200); }
+      catch (e) {
+        return json({ ok: true, v: { part: "lead", lead: [], readAt: new Date().toISOString(), warn: ["Lead sheet read failed"] } }, 200);
+      }
     }
     if (afPart === "pros" || afPart === "plist") {
       const afC = String((args[1] && args[1].centre) || "");
-      return json({ ok: true, v: { part: afPart, centre: afC, pros: [], plist: [], err: afC ? [afC] : [], readAt: new Date().toISOString(), warn: ["Prospect totals are not built yet"] } }, 200);
+      try {
+        const pv = await nativeAgentFunnelPros(context.env, (args[1] && typeof args[1] === "object") ? args[1] : {});
+        pv.part = afPart;
+        return json({ ok: true, v: pv }, 200);
+      } catch (e) {
+        return json({ ok: true, v: { part: afPart, centre: afC, pros: [], plist: [], err: afC ? [afC] : [], readAt: new Date().toISOString(), warn: ["Prospect sheet read failed"] } }, 200);
+      }
     }
     if (afPart === "all") {
       try {
         const _b = await nativeAgentFunnelBase(context.env, (args[1] && typeof args[1] === "object") ? args[1] : {});
         const _pros = {};
-        (_b.centres || []).forEach(function (c) { _pros[c] = { part: "pros", centre: c, pros: [], err: [c], readAt: new Date().toISOString() }; });
+        await Promise.all((_b.centres || []).map(async function (c) {
+          try { _pros[c] = await nativeAgentFunnelPros(context.env, { centre: c }); }
+          catch (e) { _pros[c] = { part: "pros", centre: c, pros: [], err: [c], readAt: new Date().toISOString() }; }
+        }));
+        const _prosTotals = { pros: 0, com: 0, mtd: 0, dc: 0, leads: 0, int: 0, paid: 0 };
+        Object.keys(_pros).forEach(function (c) {
+          const pv = _pros[c] || {};
+          if (pv.totals) { _prosTotals.com += pv.totals.com || 0; _prosTotals.mtd += pv.totals.mtd || 0; _prosTotals.dc += pv.totals.dc || 0; _prosTotals.leads += pv.totals.leads || 0; }
+          (pv.pros || []).forEach(function (r) { _prosTotals.pros += r[2] || 0; _prosTotals.int += r[6] || 0; _prosTotals.paid += r[7] || 0; });
+        });
+        let _leadN = null;
+        try { _leadN = await nativeAgentFunnelLead(context.env, (args[1] && typeof args[1] === "object") ? args[1] : {}); } catch (e) { _leadN = { part: "lead", lead: [], readAt: new Date().toISOString(), warn: ["Lead sheet read failed"] }; }
         return json({ ok: true, v: {
           part: "all", month: _b.month, monthLabel: _b.monthLabel, months: _b.months,
           from: _b.from, to: _b.to, readAt: new Date().toISOString(),
-          base: _b, lead: { part: "lead", lead: [], readAt: new Date().toISOString(), warn: ["Lead totals are not built yet"] },
+          base: _b, lead: _leadN, prosTotals: _prosTotals,
           pros: _pros, srcAt: _b.srcAt, stale: false,
         } }, 200);
       } catch (e) { /* fall through to the old path */ }
@@ -5387,7 +5677,7 @@ export default {
         ? ("pc:" + RS_BUILD + ":" + rpcFn + ":" + rsHash(rpcRest)) : "";
       if (pcKey) {
         const hitPc = await pcGet(pcKey);
-        if (hitPc) resp = new Response(hitPc, { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        if (hitPc) resp = new Response(hitPc, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
       }
       if (!resp) try {
         resp = await onRequest({ request, env, waitUntil: (p) => ctx.waitUntil(p) });
