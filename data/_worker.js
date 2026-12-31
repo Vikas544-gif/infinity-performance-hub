@@ -3418,7 +3418,7 @@ async function onRequest(context) {
   if (fn === "getHealthCheck") {
     const hcUid = await readSession(context.env, tok);
     if (!hcUid || !OWNER_ALIAS[hcUid]) return json({ ok: false, error: "No access." }, 200);
-    const hcKey = new Request("https://hub-cache.internal/healthcheck/v3-250b");
+    const hcKey = new Request("https://hub-cache.internal/healthcheck/v4-259b");
     try {
       const hitHc = await caches.default.match(hcKey);
       if (hitHc) { const tHc = await hitHc.text(); return new Response(tHc, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) }); }
@@ -3431,15 +3431,25 @@ async function onRequest(context) {
       salesA = sn.salesA || {};
       salesAN = sn.salesAN || {};
     } catch (e) {}
-    let paidTotal = 0, prosCount = 0, dcTotal = 0, paidA = {};
+    let paidTotal = 0, prosCount = 0, dcTotal = 0, paidA = {}, comTotal = 0, leadsTotal = 0, centresRead = 0;
     try {
       const cs = ["Malad", "Navi Mumbai", "Pune", "Thane"];
       for (let i = 0; i < cs.length; i++) {
         const pv = await nativeAgentFunnelPros(context.env, { centre: cs[i] });
+        /* build 258b (31 Dec): the card now reads the sheet's own grand totals, the same numbers
+           the Prospect and AGT pages show. It used to add up the per-agent rows, which exclude
+           inactive counselors, so the card and the pages disagreed. */
+        if (pv && pv.totals) {
+          centresRead++;
+          paidTotal += pv.totals.mtd || 0;
+          comTotal += pv.totals.com || 0;
+          dcTotal += pv.totals.dc || 0;
+          leadsTotal += pv.totals.leads || 0;
+        }
         (pv.pros || []).forEach(function (r) {
-          prosCount += r[2] || 0; dcTotal += r[3] || 0;
+          prosCount += r[2] || 0;
           const p = r[7] || 0;
-          if (p) { paidTotal += p; const k = String(r[1] || "").trim().toLowerCase(); paidA[k] = (paidA[k] || 0) + p; }
+          if (p) { const k = String(r[1] || "").trim().toLowerCase(); paidA[k] = (paidA[k] || 0) + p; }
         });
       }
     } catch (e) {}
@@ -3462,7 +3472,7 @@ async function onRequest(context) {
     checks.push({
       id: "paid_vs_sales", label: "Prospect paid vs Sales ledger",
       a: paidTotal, b: salesTotal, diff: paidTotal - salesTotal, ok: paidTotal === salesTotal,
-      note: diffs.length ? (diffs.length + " agents me prospect paid zyada hai") : "dono barabar",
+      note: diffs.length ? (diffs.length + " agents me paid > sales · prospect sheet " + paidTotal + " vs ledger " + salesTotal) : "dono barabar",
       detail: diffs.slice(0, 25)
     });
     checks.push({
@@ -3470,8 +3480,10 @@ async function onRequest(context) {
       note: leadTotal > 0 ? "Lead Book se padha" : "Lead Book khaali/read fail", detail: []
     });
     checks.push({
-      id: "prospect_dc", label: "Prospect + DC totals (AGT source)", a: prosCount, b: dcTotal, diff: 0, ok: prosCount > 0,
-      note: prosCount > 0 ? "Prospect sheet se" : "Prospect read fail", detail: []
+      id: "prospect_dc", label: "Prospect + DC totals (sheet grand totals)", a: comTotal, b: dcTotal, diff: 0,
+      ok: centresRead === 4 && comTotal > 0,
+      note: centresRead === 4 ? ("4/4 centre padhe · leads " + leadsTotal) : (centresRead + "/4 centre padhe"),
+      detail: []
     });
     const bad = checks.filter(function (c) { return !c.ok; }).length;
     const body = JSON.stringify({ ok: true, v: { at: new Date().toISOString(), allMatch: bad === 0, bad: bad, checks: checks } });
