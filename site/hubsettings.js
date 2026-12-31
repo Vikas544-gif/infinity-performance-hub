@@ -128,7 +128,22 @@
       if (!when) { try { var m = document.body.innerText.match(/Sheet last read:\s*([^\n\u00b7]+)/); if (m) when = m[1].trim(); } catch (e) {} }
       if (!when) { try { when = new Date(performance.timeOrigin || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }); } catch (e) {} }
       var warm = info.warmAt ? hhmm(info.warmAt) : '';
+      /* build 312d: month rollover label. When the page is showing an older month because the new
+         month's files are not uploaded yet, say so in one short line instead of leaving people to
+         wonder why the numbers do not move. */
+      var mLabel = '';
+      try {
+        var mm = window.__hubMonth || '';
+        var istM = new Date(Date.now() + 19800000).toISOString().slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(mm) && mm !== istM) {
+          var MNm = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+          var nm = MNm[Number(mm.slice(5, 7)) - 1] + ' ' + mm.slice(0, 4);
+          var nowNm = MNm[Number(istM.slice(5, 7)) - 1] + ' ' + istM.slice(0, 4);
+          mLabel = ' · ' + nm + ' data · ' + nowNm + ' files abhi upload nahi hui';
+        }
+      } catch (e) {}
       txt.textContent = (when ? ('Sheet data read ' + when + ' · Prospect live') : 'Sheet data: reading…')
+        + mLabel
         + (warm ? (' · pre-warmed ' + warm) : '')
 ;
       if (info.owner) btn.style.display = 'inline-block';

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><link rel="preload" as="script" href="/app-core-b256.js?v=312c"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
+<head><link rel="preload" as="script" href="/app-core-b256.js?v=312g"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
 <script>/* google.script.run adapter -> POST /api/rpc */
 (function(){
 var m=location.hash.match(/[#&]t=([^&]+)/);if(m){window.TICKET=m[1];history.replaceState(null,"",location.pathname)}
@@ -281,7 +281,7 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
 </section>
 </div>
 </main>
-<script src="/app-core-b256.js?v=312c"></script>
+<script src="/app-core-b256.js?v=312g"></script>
 <style>#acp table{table-layout:fixed;width:100%}#acp th:nth-child(1),#acp td:nth-child(1){width:24%}#acp th:nth-child(2),#acp td:nth-child(2){width:14%}#acp th:nth-child(4),#acp td:nth-child(4){width:9%}#acp th:nth-child(5),#acp td:nth-child(5){width:12%}#acp td,#acp th{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left!important;position:static}#acp td:nth-child(5) button{display:block;margin:0 0 4px 0;width:100%}</style>
 <style>
 /* ===== Access Control — premium panel (31 Dec) ===== */
@@ -1211,7 +1211,7 @@ function fmtAge(ms){var m=Math.round(ms/60000);if(m<1)return "just now";if(m===1
 function oldest(){var t=null;for(var k in T){if(T[k]&&(t===null||T[k]<t))t=T[k]}return t}
 /* 17 Dec: the pill must show the age of what THIS page is showing. It used to take the oldest timestamp of every page ever opened in the tab, so a tab left open looked hours old even while the page in view was refreshing every minute. */
 var PFN={"Overview":["getDashboardData","getLeadSales","getLeadOverview"],"Sales Report":["getSalesReportData","getSalesLedger","getAttDcData"],"Prospect":["getProspectData"],"Agent Growth Tracker":["getAgentFunnel"],"360 Report":["getMccData"],"Lead Report":["getLeadData","getLeadSales","getLeadOverview"],"Estimate & Gaps":["getAttDcData","getAgentFunnel","getProspectData"]};
-function pageTitle(){try{if(document.body.classList.contains("prosOn"))return "Prospect";if(document.body.classList.contains("agtOn"))return "Agent Growth Tracker";if(document.body.classList.contains("mccOn"))return "360 Report";if(document.body.classList.contains("estOn"))return "Estimate & Gaps";if(document.body.classList.contains("lrpOn"))return "Lead Report";return (SP[cur]&&SP[cur][0])||"Overview"}catch(e){return "Overview"}}
+function pageTitle(){try{if(document.body.classList.contains("prosOn"))return "Prospect";if(document.body.classList.contains("agtOn"))return "Agent Growth Tracker";/* build 312e (1 Jan): E&G sets mccOn + mccEst, so pageTitle said "360 Report" while the user was on E&G and the 60s safety net clicked the 360 tab - the page jumped on its own. */if(document.body.classList.contains("mccEst"))return "Estimate & Gaps";if(document.body.classList.contains("mccOn"))return "360 Report";if(document.body.classList.contains("estOn"))return "Estimate & Gaps";if(document.body.classList.contains("lrpOn"))return "Lead Report";return (SP[cur]&&SP[cur][0])||"Overview"}catch(e){return "Overview"}}
 function oldestFor(){var l=PFN[pageTitle()];if(!l)return oldest();var v=null;for(var i=0;i<l.length;i++){var k=l[i];if(T[k]&&(v===null||T[k]<v))v=T[k]}return v===null?oldest():v}
 function fmtStamp(t){try{return new Date(t).toLocaleString("en-US",{month:"numeric",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true})}catch(e){return new Date(t).toString()}}
 function ensure(){if(BADGE_OFF)return null;if(B&&document.body&&document.body.contains(B))return B;if(!document.body)return null;B=document.getElementById("ageBox");if(!B){B=document.createElement("div");B.id="ageBox";B.style.cssText="position:fixed;right:14px;bottom:14px;z-index:9999;padding:6px 12px;border-radius:999px;font:600 12px system-ui,sans-serif;color:#fff;background:rgba(16,185,129,.92);box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none"}document.body.appendChild(B);return B}
@@ -1228,7 +1228,7 @@ syncHead(t);
 window.__ageDbg={oldest:t,per:JSON.parse(JSON.stringify(T)),pill:B.textContent}}
 var of=window.fetch;window.fetch=function(u,o){var fn="",fn0="";try{if(o&&o.body){var j=JSON.parse(o.body);fn=j.fn||"";fn0=fn}}catch(e){}
 var DATAFN={getDashboardData:1,getProspectData:1,getSalesLedger:1,getSalesReportData:1,getLeadData:1,getLeadSales:1,getLeadOverview:1,getAgentFunnel:1,getAttDcData:1,getLedgerAggregates:1,getLedgerAgentAggregates:1};if(fn&&!DATAFN[fn])fn="";
-if(fn){window.__INF=window.__INF||{};window.__INF[fn]=Date.now();try{paint()}catch(e){}} return of.apply(this,arguments).then(function(r){if(r&&r.status>=400){try{(window.__ERR=window.__ERR||[]).push({fn:fn0||"?",st:r.status});}catch(e){}}try{if(String(u).indexOf("/api/rpc")>=0&&fn){var c=r.clone();c.json().then(function(j){if(j&&j.ok===false){F[fn]=Date.now();FA++;try{if(window.__INF)delete window.__INF[fn];}catch(e){}ensure();paint();return}var v=j&&j.v;if(!v||typeof v!=="object")return;if(F[fn])delete F[fn];if(v.__snap)v=v.v;if(!v||typeof v!=="object")return;
+if(fn){window.__INF=window.__INF||{};window.__INF[fn]=Date.now();try{paint()}catch(e){}} return of.apply(this,arguments).then(function(r){if(r&&r.status>=400){try{(window.__ERR=window.__ERR||[]).push({fn:fn0||"?",st:r.status});}catch(e){}}try{if(String(u).indexOf("/api/rpc")>=0&&fn){var c=r.clone();c.json().then(function(j){if(j&&j.ok===false){F[fn]=Date.now();FA++;try{if(window.__INF)delete window.__INF[fn];}catch(e){}ensure();paint();return}var v=j&&j.v;if(!v||typeof v!=="object")return;if(F[fn])delete F[fn];if(v.__snap)v=v.v;if(!v||typeof v!=="object")return;/* build 312d: remember which month the data on screen is for, so the bar can say "December 2026 data · January files abhi upload nahi hui" on any page */try{if(typeof v.month==="string"&&/^\d{4}-\d{2}$/.test(v.month))window.__hubMonth=v.month}catch(e){}
 var ra=v.srcAt||v.readAt||null;/* build 21 Dec: pill shows the sheet-read age (srcAt), not the serve time */if(!ra)return;var t=Date.parse(ra);if(isNaN(t))return;T[fn]=t;try{if(window.__INF)delete window.__INF[fn];}catch(e){}/* 21 Dec 17:15: keep the timestamp of the payload on screen, not the newest ever seen, so the pill reports the OLDEST age on the page */ensure();paint()}).catch(function(){})}}catch(e){}return r})};
 function beat(){ensure();paint()}
 /* repaint as soon as the page in view changes */
@@ -1259,7 +1259,7 @@ window.__agePaint=beat;beat();
 <!-- 31 Dec (Vikas): the green "Refresh now" button is gone. One control only:
      the cache bar's owner-only "Refresh data" (flush + read + warm). -->
 
-<script src="/lasttab.js?v=4" defer></script>
+<script src="/lasttab.js?v=5" defer></script>
 <script src="/hubsettings.js?v=5" defer></script>
 <script>/* build 281b (31 Dec): AI checker card - owner only, Overview only.
    The server (getHealthCheck) answers only for the owner; anyone else gets an error and the card stays hidden.

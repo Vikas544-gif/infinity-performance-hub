@@ -1550,9 +1550,20 @@ async function nativeAgentFunnelBase(env, a) {
   }
   const months = monthCols.slice(Math.max(0, monthCols.length - 4));
   let month = String(a && a.month ? a.month : "");
+  /* build 280 (1 Jan 01:08): month rollover - the default month was the wall clock, so on 1 January
+     the Agent Growth Tracker opened on Jan 2027 with no rows. It now opens on the latest month the
+     sheet actually has, and only moves to the new month once rows for it exist. */
   if (!month) {
     const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
-    month = ymKey(ist);
+    const curY = ymKey(ist);
+    const have = monthCols.filter(function (k) { return k && k <= curY; }).sort();
+    month = have.length ? have[have.length - 1] : curY;
+  }
+  /* an explicitly requested month is honoured as asked; only the default above moves to the
+     latest month that has rows */
+  if (!(a && a.month) && monthCols.length && monthCols.indexOf(month) < 0) {
+    const have2 = monthCols.filter(function (k) { return k && k <= month; }).sort();
+    if (have2.length) month = have2[have2.length - 1];
   }
   const mi = month.split("-");
   const monIdx = parseInt(mi[1], 10) - 1;
@@ -2282,6 +2293,33 @@ async function nativeMccPayload(env) {
   const curMonth = MON3[ist.getUTCMonth()] + " " + ist.getUTCFullYear();
   const curYm = ymKey(ist);
   const today = ist.toISOString().slice(0, 10);
+  /* build 281: "data till" and the period end follow the data month - on 1 Jan it read
+     "data till 2027-01-01" while the numbers were December's. */
+  let todayOut = today;
+
+  /* build 279 (1 Jan 01:05): month rollover. The payload filtered rows on the wall-clock month, so on
+     1 January it asked for January rows while the lead sheet still held December - every centre came
+     back with zero leads and the 360 page painted "No data for All centres yet". The month now comes
+     from the data: the latest month present in the lead sheet, never later than this month. */
+  let _dataYm = "";
+  try {
+    const _scan = function (rows, ix, key) {
+      if (!ix || ix[key] === undefined) return;
+      const di = ix[key];
+      for (let r = 1; r < rows.length; r++) {
+        const d = serDate((rows[r] || [])[di]);
+        if (!d) continue;
+        const k = ymKey(d);
+        if (k <= curYm && (!_dataYm || k > _dataYm)) _dataYm = k;
+      }
+    };
+    _scan(nl, idxOf(nl[0] || []), "lead_created_date");
+    _scan(rl, idxOf(rl[0] || []), "repeat_lead_created_date");
+  } catch (e) {}
+  const dataYm = _dataYm || curYm;
+  const dataMonth = MON3[Number(dataYm.slice(5, 7)) - 1] + " " + dataYm.slice(0, 4);
+  if (dataYm !== curYm) todayOut = dataYm + "-" + ("0" + new Date(Date.UTC(Number(dataYm.slice(0, 4)), Number(dataYm.slice(5, 7)), 0)).getUTCDate()).slice(-2);
+  const dataPeriodEnd = dataYm === curYm ? today : (dataYm + "-" + ("0" + new Date(Date.UTC(Number(dataYm.slice(0, 4)), Number(dataYm.slice(5, 7)), 0)).getUTCDate()).slice(-2));
 
   const capOf = {}, caps = [], agentsByCentre = {}, capsByCentre = {};
   const ti = idxOf(team[0] || []);
@@ -2304,7 +2342,7 @@ async function nativeMccPayload(env) {
   for (let r = 1; r < sf.length; r++) {
     const row = sf[r] || [];
     const d = serDate(row[si["Sale Date"]]);
-    if (!d || ymKey(d) !== curYm) continue;
+    if (!d || ymKey(d) !== dataYm) continue;
     const ag = cell(row, si["Agent"]);
     if (!ag) continue;
     const k = cell(row, si["Office"]) + "|" + ag;
@@ -2347,7 +2385,7 @@ async function nativeMccPayload(env) {
       const row = nl[r] || [];
       if (cell(row, nI["lead_location"]) !== centre) continue;
       const d = serDate(row[nI["lead_created_date"]]);
-      if (!d || MON3[d.getUTCMonth()] + " " + d.getUTCFullYear() !== curMonth) continue;
+      if (!d || MON3[d.getUTCMonth()] + " " + d.getUTCFullYear() !== dataMonth) continue;
       push({
         id: Number(row[nI["contact_id"]]) || row[nI["contact_id"]], rm: mccNorm(row[nI["counsellor_name"]]),
         src: cell(row, nI["lead_utm_source"]), kind: "New", d: mccIso(d),
@@ -2361,7 +2399,7 @@ async function nativeMccPayload(env) {
       const row = rl[r] || [];
       if (cell(row, rI["pool_lead_location"]) !== centre) continue;
       const d = serDate(row[rI["repeat_lead_created_date"]]);
-      if (!d || MON3[d.getUTCMonth()] + " " + d.getUTCFullYear() !== curMonth) continue;
+      if (!d || MON3[d.getUTCMonth()] + " " + d.getUTCFullYear() !== dataMonth) continue;
       push({
         id: Number(row[rI["contact_id"]]) || row[rI["contact_id"]], rm: mccNorm(row[rI["counsellor_name"]]),
         src: cell(row, rI["initial_lead_utm_source"]), kind: "Repeat", d: mccIso(d),
@@ -2401,7 +2439,7 @@ async function nativeMccPayload(env) {
       const row = ap[r] || [];
       if (cell(row, aI["lead_rm_location"]) !== centre) continue;
       const d = serDate(row[aI["appointment_created_date"]]);
-      if (!d || MON3[d.getUTCMonth()] + " " + d.getUTCFullYear() !== curMonth) continue;
+      if (!d || MON3[d.getUTCMonth()] + " " + d.getUTCFullYear() !== dataMonth) continue;
       aS.b++;
       if (Number(row[aI["is_appointment_completed"]]) === 1) aS.d++;
       const sub = (cell(row, aI["substatus"]) + " " + cell(row, aI["status"])).toLowerCase();
@@ -2427,11 +2465,11 @@ async function nativeMccPayload(env) {
       if (!rec) continue;
       csm[who] = { cal: rec.cal, pc: 0, dc2: 0, talk: rec.talk, tot: rec.cal };
     }
-    const period = curYm + "-01 to " + today;
+    const period = dataYm + "-01 to " + dataPeriodEnd;
     data[centre] = {
       apS: aS, apFut: apFut, csm: csm, leads: leads, rms: rms,
       hours: [], dailyc: [], days: dayArr(dCount), rdays: dayArr(rdCount), caps: (capsByCentre[centre] || caps).slice(),
-      period: period, today: today,
+      period: period, today: todayOut,
     };
     const _sd = storedDetail && storedDetail[centre];
     if (_sd) {
@@ -2445,9 +2483,9 @@ async function nativeMccPayload(env) {
         ["calls", "conn", "dur", "tcalls", "tconn", "hrs", "dy"].forEach(function (k) { if (s2[k] !== undefined && s2[k] !== null) r[k] = s2[k]; });
       });
     }
-    centresOut.push({ c: centre, at: srcAt, period: period, today: today, leads: leads.length });
+    centresOut.push({ c: centre, at: srcAt, period: period, today: todayOut, leads: leads.length });
   }
-  return { at: srcAt, centres: centresOut, data: data };
+  return { at: srcAt, centres: centresOut, data: data, month: dataYm, monthLabel: dataMonth, monthIsCurrent: dataYm === curYm };
 }
 
 
