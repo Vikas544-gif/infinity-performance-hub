@@ -2825,7 +2825,7 @@ const REVC = new Map();   // tid -> {rev:bool, t:ms}
 /* build 313z (1 Jan): revoke v2 sits behind a request header until it is proven:
    x-rev-v2: 1 turns on (a) the revoke check before the identity cache, (b) a 45 s identity
    cache, (c) deleting the identity cache entry on signOut. Without the header nothing changes. */
-let REV_V2 = false;
+let REV_V2 = true;   /* 1 Jan 21:54: 3 green cycles with ?xrev=1 -> now the default; ?xrev=0 turns it off */
 async function d1Ensure(env) {
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS hub_sessions (tid TEXT PRIMARY KEY, uid TEXT, issued INTEGER, revoked_at INTEGER)").run();
@@ -7430,7 +7430,7 @@ async function errPush(env, row) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    try { REV_V2 = String(request.headers.get("x-rev-v2") || "") === "1" || url.searchParams.get("xrev") === "1"; } catch (e) { REV_V2 = false; }
+    try { REV_V2 = url.searchParams.get("xrev") !== "0" || String(request.headers.get("x-rev-v2") || "") === "1"; } catch (e) { REV_V2 = true; }
     /* build 282g: /health - GET jo batata hai KV, cache warm, last refresh, build. */
     if (url.pathname === "/health") {
       const out = { ok: true, build: RS_BUILD, at: new Date().toISOString() };
