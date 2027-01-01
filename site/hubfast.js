@@ -133,6 +133,7 @@
           });
         });
         if (!jobs.length) return;
+        jobs = jobs.slice(0, 8);
         /* small payloads first, the 2.3 MB 360 copy last */
         jobs.sort(function (a, b) { return (HEAVY[a.fn] ? 1 : 0) - (HEAVY[b.fn] ? 1 : 0); });
         var i = 0;
@@ -147,12 +148,13 @@
               body: JSON.stringify({ fn: j.fn, args: [tt].concat(j.args || []) })
             }).catch(function () {});
           } catch (e) {}
-          setTimeout(step, 220);
+          setTimeout(step, 900);
         };
         setTimeout(step, 400);
       } catch (e) {}
     }
-    if (document.readyState === 'complete') setTimeout(prefetch, 3000);
-    else window.addEventListener('load', function () { setTimeout(prefetch, 3000); });
+    /* 12 s: the landing page must never queue behind the prefetch burst */
+    if (document.readyState === 'complete') setTimeout(prefetch, 12000);
+    else window.addEventListener('load', function () { setTimeout(prefetch, 12000); });
   } catch (e) {}
 })();
