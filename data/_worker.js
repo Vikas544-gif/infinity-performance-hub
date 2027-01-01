@@ -7430,7 +7430,7 @@ async function errPush(env, row) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    try { REV_V2 = String(request.headers.get("x-rev-v2") || "") === "1"; } catch (e) { REV_V2 = false; }
+    try { REV_V2 = String(request.headers.get("x-rev-v2") || "") === "1" || url.searchParams.get("xrev") === "1"; } catch (e) { REV_V2 = false; }
     /* build 282g: /health - GET jo batata hai KV, cache warm, last refresh, build. */
     if (url.pathname === "/health") {
       const out = { ok: true, build: RS_BUILD, at: new Date().toISOString() };
