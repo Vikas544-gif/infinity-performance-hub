@@ -5934,12 +5934,21 @@ async function onRequest(context) {
      the lead sheet natively, so build it from that. */
   if (fn === "getLeadConfig") {
     try {
-      const natC = await nativeLeadPayload(context.env);
-      const moC = natC && natC.month ? [String(natC.month)] : [];
+      /* build 313j: read the SHARED lead cache (natlead/v3, kept warm by __warm) instead of
+         rebuilding the 16k-row payload - that rebuild cost the first caller ~8 s. */
+      const natC = await nativeLeadCached(context.env);
+      let moC = "";
+      try {
+        const ds = (natC && natC.dict && natC.dict.d) || [];
+        let newest = "";
+        for (let i = 0; i < ds.length; i++) { const d = String(ds[i] || ""); if (d > newest) newest = d; }
+        if (newest) moC = newest.slice(0, 7);
+      } catch (e) {}
+      if (!moC) { try { const fullC = await nativeLeadPayload(context.env); moC = fullC && fullC.month ? String(fullC.month) : ""; } catch (e) {} }
       const atC = (natC && natC.srcAt) || new Date().toISOString();
       return json({ ok: true, v: {
         allowed: true, canEdit: true,
-        months: moC.map(function (m) { return { month: m, seed: false, updatedAt: "" }; }),
+        months: (moC ? [moC] : []).map(function (m) { return { month: m, seed: false, updatedAt: "" }; }),
         cfg: { chat360: "Chat360", apptAgents: null },
         readAt: atC, srcAt: atC, stale: false, native: 1
       } }, 200);
