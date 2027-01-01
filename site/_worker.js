@@ -482,9 +482,24 @@ export default {
         } catch (e) {}
         return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*" } });
       }
+      /* build 313b: read with the owner's own session, so no extra secret has to live on
+         this project (the site env is not touched). A warm key still works if one is bound. */
+      let okRead = false;
       const sec = String(env.WARM_SECRET || "");
       const key = url.searchParams.get("key") || "";
-      if (!sec || key !== sec) return new Response("no", { status: 403 });
+      if (sec && key === sec) okRead = true;
+      const tok = url.searchParams.get("tok") || "";
+      if (!okRead && tok) {
+        try {
+          const r = await fetch("https://infinity-performance-hub-data.pages.dev/api/rpc", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ fn: "getMe", args: [tok] })
+          });
+          const j = await r.json();
+          okRead = !!(j && j.ok && j.v && j.v.owner);
+        } catch (e) {}
+      }
+      if (!okRead) return new Response("no", { status: 403 });
       try {
         const cache = await caches.open("cspring");
         const hit = await cache.match(ringKey);
