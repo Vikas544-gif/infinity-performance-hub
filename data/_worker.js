@@ -3573,7 +3573,7 @@ async function onRequest(context) {
   // One-off purge (build 15): deletes keys under an explicit prefix only.
   // Guarded; dry-run unless confirm is passed. Used for the legacy "snap:" keys.
   if (fn === "__kvpurge") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const a2 = (args[1] && typeof args[1] === "object") ? args[1] : {};
     const prefix = String(a2.prefix || "");
     const allowed = ["snap:"];
@@ -3606,7 +3606,7 @@ async function onRequest(context) {
   // Build 118: "Refresh now" - drop the native sheet caches so the next call reads
   // the sheet again. Guarded; only cache tombstones are written.
   if (fn === "__fstat") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const hours = Math.max(1, Math.min(24, Number(args[1] || 3)));
     const res = { hours: [], live: FSTAT.data };
     const now = new Date(Date.now() + 19800000);
@@ -3619,7 +3619,7 @@ async function onRequest(context) {
     return json({ ok: true, v: res }, 200);
   }
   if (fn === "__lgdiag") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const out2 = {};
     for (const k of ["ledger", "lagg", "laagg", "sales2"]) {
       let mem = LGS.get(k) || null;
@@ -3631,7 +3631,7 @@ async function onRequest(context) {
     return json({ ok: true, v: out2 }, 200);
   }
   if (fn === "__refreshNow") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const keys = ["natlead/v3", "natsales/v2", "natlov/v1", "natsalesrep/v1", "natdash/v2", "ledger/v1", "lagg/v1", "laagg/v1"];
     const done = [];
     for (let i = 0; i < keys.length; i++) {
@@ -3679,13 +3679,13 @@ async function onRequest(context) {
   // Build 116 probe: the exact body a very old snapshot would serve, so the message
   // can be checked without waiting for a real 12 h outage. Read-only.
   if (fn === "__stalecheck") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const hrs = Number((args[1] && args[1].hours) || 13);
     const t0 = Date.now() - hrs * 3600 * 1000;
     return json({ ok: true, v: { hours: hrs, body: staleHardBody("getLeadOverview", t0, hrs * 3600 * 1000) } }, 200);
   }
   if (fn === "__sheetdiag") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const a2 = (args[1] && typeof args[1] === "object") ? args[1] : {};
     const book = String(a2.book || LEAD_BOOK);
     const out2 = { book: book };
@@ -3722,7 +3722,7 @@ async function onRequest(context) {
   // Build 156: dry-run of userAdd's validation. Writes nothing, needs no session - so the
   // owner's exact payload can be checked without touching the live ACL.
   if (fn === "__userTest") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const p = (args[1] && typeof args[1] === "object") ? args[1] : {};
     const name = String(p.name || "").trim().toLowerCase();
     const pw = String(p.password || "");
@@ -3794,7 +3794,7 @@ async function onRequest(context) {
     return new Response(body, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
   }
   if (fn === "__range") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const sid = String((args[1] && args[1].sheet) || SHEET_DASH);
       const rng = String((args[1] && args[1].range) || "A1:Z20");
@@ -3888,7 +3888,7 @@ async function onRequest(context) {
     // build 251b: the Prospect payload is LIVE by rule (60 s cache), so it goes cold after a
     // minute. The per-minute cron hits this instead of the full __warm, which is too heavy
     // to run every minute. It only rebuilds and stores the same cache entries the page reads.
-    const okP = String(args[0] || "") === "hubwarm-v1" || String(context.request.headers.get("x-hub-cron") || "") === String(context.env.CRON_SECRET || "x");
+    const okP = String(args[0] || "") === String(context.env.WARM_SECRET || "__none__") || String(context.request.headers.get("x-hub-cron") || "") === String(context.env.CRON_SECRET || "x");
     if (!okP) return json({ ok: false, error: "No access." }, 200);
     const done = [];
     const csP = ["", "Malad", "Navi Mumbai", "Pune", "Thane"];
@@ -3904,7 +3904,7 @@ async function onRequest(context) {
   }
   if (fn === "__aclSeed") {
     const _k0 = String(args[0] || ""), _k1 = String(args[1] || "");
-    if (_k0 !== "hubwarm-v1" && _k1 !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (_k0 !== String(context.env.WARM_SECRET || "__none__") && _k1 !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const users = await aclSheetList(context.env, true);
       const n = users ? Object.keys(users).length : 0;
@@ -3913,7 +3913,7 @@ async function onRequest(context) {
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
   if (fn === "__tabs") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const sid = String((args[1] && args[1].sheet) || SHEET_DASH);
       const tk = await accessToken(context.env);
@@ -3923,7 +3923,7 @@ async function onRequest(context) {
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
   if (fn === "__kvlist") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const pfx = String((args[1] && args[1].prefix) || "");
     const outL = [];
     try {
@@ -3938,7 +3938,7 @@ async function onRequest(context) {
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
   if (fn === "__kvstats") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const out2 = { keys: 0, bytes: 0, byPrefix: {}, biggest: [] };
     let cursor = undefined;
     try {
@@ -3980,7 +3980,7 @@ async function onRequest(context) {
   if (fn === "__warm" || fn === "syncNow" || fn === "warm") {
     const hdrW = String(context.request.headers.get("x-hub-cron") || "");
     const secW = String(context.env.CRON_SECRET || "");
-    const okW = (String(args[0] || "") === "hubwarm-v1") || (hdrW && (!secW || hdrW === secW));
+    const okW = (String(args[0] || "") === String(context.env.WARM_SECRET || "__none__")) || (hdrW && (!secW || hdrW === secW));
     if (!okW) return json({ ok: false, error: "No access." }, 200);
     try {
       const list = await context.env.KV.list({ prefix: "snap2:", limit: 400 });
@@ -4117,7 +4117,7 @@ async function onRequest(context) {
   // Build 28 probe (read-only): compares the native dict arrays with the old
   // worker's own payload already sitting in KV, so the fix is provable.
   if (fn === "__dictdiff") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const nat = await nativeLeadCached(context.env);
       const keys = await context.env.KV.list({ prefix: "snap2:vikas:getLeadData:", limit: 20 });
@@ -4149,7 +4149,7 @@ async function onRequest(context) {
   // Build 29 probe (read-only): native Overview values vs the old worker's own
   // payload in KV, cell by cell.
   if (fn === "__dashdiff") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getDashboardData:none");
       if (!rec) return json({ ok: false, error: "no old dashboard payload in KV" }, 200);
@@ -4173,7 +4173,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__salesdiff") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getSalesReportData:e10808d43975dc4007310533");
       if (!rec) return json({ ok: false, error: "no old sales payload in KV" }, 200);
@@ -4204,7 +4204,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__ledgerpeek") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getSalesLedger:e10808d43975dc4007310533");
       if (!rec) return json({ ok: false, error: "no old ledger payload" }, 200);
@@ -4223,7 +4223,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__prosDump") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const map = {
         "Malad": ["1CQydUJbexeghK2ZqgUgsqwOR5dbONZqGqVP2ZNIQtPo", {"prospect": "Prospect List -Dec", "committed": "Committed Number - Dec", "more": "More Expected Convert-Dec", "dc": "DC Report ", "dcAgent": "DC Count Agent Wise"}],
@@ -4251,7 +4251,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__prosWide") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const id = "1CQydUJbexeghK2ZqgUgsqwOR5dbONZqGqVP2ZNIQtPo";
       const out = {};
@@ -4271,7 +4271,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__prosBadge") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const id = String(args[1] || "1CQydUJbexeghK2ZqgUgsqwOR5dbONZqGqVP2ZNIQtPo");
       const tab = String(args[2] || "Committed Number - Dec");
@@ -4302,7 +4302,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__prosBuild") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const map = {
         "Malad": ["1CQydUJbexeghK2ZqgUgsqwOR5dbONZqGqVP2ZNIQtPo", "Prospect List -Dec", "Committed Number - Dec", "More Expected Convert-Dec"],
@@ -4432,7 +4432,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__prosNat") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const map = {
         "Malad": ["1CQydUJbexeghK2ZqgUgsqwOR5dbONZqGqVP2ZNIQtPo", "Prospect List -Dec"],
@@ -4481,7 +4481,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__prosRead") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const ids = {
         "Malad": ["1CQydUJbexeghK2ZqgUgsqwOR5dbONZqGqVP2ZNIQtPo", "Prospect List -Dec"],
@@ -4526,7 +4526,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__prosNat2") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const c = String(args[1] || "Malad");
     try {
       const r1 = await prosBuildOne(context.env, c);
@@ -4558,7 +4558,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__asProbe") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const asUrl = "https://script.google.com/macros/s/AKfycbwSHl2ejPSu0R2lwEtALH_Y6Cbe-Cgdo1ySGntFFs6dSUPvVmxoEsZRIczb12okTBkCkA/exec";
     const body2 = JSON.stringify({ fn: "getProspectData", args: ["", { month: "2026-12", centre: "Malad" }] });
     try {
@@ -4573,7 +4573,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__prospectpeek") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const list = await context.env.KV.list({ prefix: "snap2:vikas:getProspectData:", limit: 20 });
       let old = null, key = null;
@@ -4597,7 +4597,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__laggpeek") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getLedgerAggregates:e10808d43975dc4007310533");
       if (!rec) return json({ ok: false, error: "no old aggregates" }, 200);
@@ -4637,7 +4637,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__ledgerdeep") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getSalesLedger:e10808d43975dc4007310533");
       if (!rec) return json({ ok: false, error: "no old ledger" }, 200);
@@ -4664,7 +4664,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__ledgerrows") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getSalesLedger:e10808d43975dc4007310533");
       if (!rec) return json({ ok: false, error: "no old ledger" }, 200);
@@ -4699,7 +4699,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__ledgerdiff") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getSalesLedger:e10808d43975dc4007310533");
       if (!rec) return json({ ok: false, error: "no old ledger" }, 200);
@@ -4718,7 +4718,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__attpeek") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getAttDcData:e10808d43975dc4007310533");
       if (!rec) return json({ ok: false, error: "no old attdc payload" }, 200);
@@ -4741,7 +4741,7 @@ async function onRequest(context) {
   // DC / attendance reports behind getAttDcData can be identified. Read-only.
   // Build 55 probe: read any spreadsheet the service account can see (read-only).
   if (fn === "__anySheet") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     const a = (args[1] && typeof args[1] === "object") ? args[1] : {};
     try {
       const id = String(a.id || "");
@@ -4757,7 +4757,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__drive") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const t = await saTokenScope(context.env, "https://www.googleapis.com/auth/drive.metadata.readonly");
       const q = encodeURIComponent("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false");
@@ -4772,7 +4772,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__attdeep") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rec = await context.env.KV.get("snap2:vikas:getAttDcData:e10808d43975dc4007310533");
       if (!rec) return json({ ok: false, error: "no old attdc" }, 200);
@@ -4804,7 +4804,7 @@ async function onRequest(context) {
   // Build 68 probe: the native Man days / DC payload, so it can be diffed against
   // the old worker's snapshot field by field. Read-only.
   if (fn === "__attNat") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const t0 = Date.now();
       const v = await nativeAttDcPayload(context.env);
@@ -4816,7 +4816,7 @@ async function onRequest(context) {
 
   // Build 69 probe: the native Agent Growth Tracker base payload (read-only).
   if (fn === "__afNat") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const t0 = Date.now();
       const a2 = (args[1] && typeof args[1] === "object") ? args[1] : {};
@@ -4829,7 +4829,7 @@ async function onRequest(context) {
 
   // Build 70 probe: the native 360 payload (read-only, not switched).
   if (fn === "__apStat") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const ap = await readRange(context.env, SHEET_LEAD, "'Appointment report'!A1:AC20000");
       const aI = idxOf(ap[0] || []);
@@ -4854,7 +4854,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__apHdr") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const ap = await readRange(context.env, SHEET_LEAD, "'Appointment report'!A1:AC3");
       const team = await readRange(context.env, SHEET_LEAD, "'Team List'!A1:Z3");
@@ -4865,7 +4865,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__duProbe") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const rows = await readRange(context.env, SHEET_DASH, "'Dashboard Upload'!A1:AB2000");
       const hdr = (rows[0] || []).map(function(x) { return String(x === undefined || x === null ? "" : x); });
@@ -4876,7 +4876,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__mccCmp") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const t0 = Date.now();
       const v = await nativeMccPayload(context.env);
@@ -4894,7 +4894,7 @@ async function onRequest(context) {
   }
 
   if (fn === "__mccNat") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const t0 = Date.now();
       const v = await nativeMccPayload(context.env);
@@ -4906,7 +4906,7 @@ async function onRequest(context) {
 
   // Build 72 probe: does a last-known-good copy exist for this fn/args? Read-only.
   if (fn === "__lg") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const a2 = (args[1] && typeof args[1] === "object") ? args[1] : {};
       const pu = await identity(context.env, String(args[2] || ""));
@@ -4924,7 +4924,7 @@ async function onRequest(context) {
   // Build 77 probe: seed a last-known-good copy for a fn/args pair, so the cold
   // fallback can be tested end to end with a produce that really fails.
   if (fn === "__lgSeed") {
-    if (String(args[0] || "") !== "hubwarm-v1") return json({ ok: false, error: "No access." }, 200);
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) return json({ ok: false, error: "No access." }, 200);
     try {
       const a2 = (args[1] && typeof args[1] === "object") ? args[1] : {};
       const pu = await identity(context.env, String(args[2] || ""));
@@ -4941,7 +4941,7 @@ async function onRequest(context) {
 
   if (fn === "__health") return json({ ok: true, worker: "infinity-hub-data", stage: 1, now: new Date().toISOString() });
   if (fn === "__setCred") {
-    if (String(args[0] || "") !== "hubwarm-v1") { return json({ ok: false, error: "No access." }, 403); }
+    if (String(args[0] || "") !== String(context.env.WARM_SECRET || "__none__")) { return json({ ok: false, error: "No access." }, 403); }
     const o = args[1] || {};
     const u = String(o.user || "").trim().toLowerCase();
     const pw = String(o.pass || "");
@@ -5353,7 +5353,7 @@ async function onRequest(context) {
         context.waitUntil(fetch(uWi.origin + "/api/rpc", {
           method: "POST",
           headers: { "content-type": "application/json", "x-hub-warm": "1" },
-          body: JSON.stringify({ fn: "__warm", args: ["hubwarm-v1"] })
+          body: JSON.stringify({ fn: "__warm", args: [String(context.env.WARM_SECRET || "__none__")] })
         }).catch(function () {}));
       } catch (e) {}
       return json({ ok: true, v: { started: true, at: new Date().toISOString() } }, 200);

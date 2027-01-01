@@ -20,7 +20,9 @@ async function ping(env, cron) {
     const r = await fetch(base + "/api/rpc", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ fn: fn, args: ["hubwarm-v1"] }),
+      /* 1 Jan: the shared warm secret is no longer in the repo - it is the worker secret
+         WARM_SECRET (same value as this Worker's WARM_SECRET). */
+      body: JSON.stringify({ fn: fn, args: [String(env.WARM_SECRET || "")] }),
     });
     const t = await r.text();
     return fn + " " + r.status + " " + t.slice(0, 300);
