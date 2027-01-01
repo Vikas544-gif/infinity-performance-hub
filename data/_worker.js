@@ -2849,8 +2849,9 @@ async function revokeSession(env, tok) {
       /* fail OPEN for logout, never for access: warn and keep going */
       try { await errPush(env, { t: new Date().toISOString(), fn: "signOut", route: "/api/rpc", msg: "revoke KV write failed: " + String((e && e.message) || e).slice(0, 120) }); } catch (e2) {}
     }
-    try { await cPut(k, "1", left); } catch (e) {}
-    return okKv || true;
+    let okC = false;
+    try { await cPut(k, "1", left); okC = true; } catch (e) {}
+    return okKv || okC;
   } catch (e) { return false; }
 }
 async function isRevoked(env, tok) {
@@ -7389,6 +7390,16 @@ export default {
       /* build 205: an uncaught throw here used to escape as a Cloudflare error page with no
          CORS headers, so the browser reported "Failed to fetch" and the page said "The server
          did not answer" - the real error was invisible. Now it comes back as JSON. */
+      /* build 313v (1 Jan, main): a signed-out token still got its cached payload, because the
+         payload cache is keyed by the token and was checked before the session was. Revocation
+         is now the first thing that happens, before any cached answer. */
+      if (rpcTok) {
+        try {
+          if (await isRevoked(env, rpcTok)) {
+            return new Response(JSON.stringify({ ok: false, error: "No access." }), { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
+          }
+        } catch (e) {}
+      }
       let resp = null;
       /* build 278 (1 Jan 00:53): the payload cache key left the login out, so a restricted
          login's cut-down answer (a TL login gets its own centres only, sometimes no leads at all)
