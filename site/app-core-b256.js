@@ -4681,10 +4681,9 @@ var BUILD="139";
  }
  function build(host){
   var sig0=agwSig();
-  if(AGWC.sig&&AGWC.sig===sig0&&AGWC.html){
+  if(AGWC.sig&&AGWC.sig===sig0&&AGWC.pre!=null){
    var old0=document.getElementById('agwm');if(old0)old0.remove();
-   host.insertAdjacentHTML('afterbegin',AGWC.html);
-   agwBindQ();
+   agwEmit(host,AGWC.pre,AGWC.RH,AGWC.tail,AGWC.unRow);
    return;
   }
   var old=document.getElementById('agwm');if(old)old.remove();
@@ -4767,6 +4766,12 @@ var BUILD="139";
   }
   var tail='</tbody></table></div><p class="note">Source: Sales Report ledger. Cell = us agent ki us month ki sale; tenure tab ki row na ho to roster naam-match se lagti hai. N/A = us month koi data nahi; 0 = row hai par sale zero (laal). AVG SINCE DOJ = pehle data wale month se Dec-2026 tak ka average (roster me joining date nahi hai). TL tag wale naam team leaders hain - unki sale totals me hai par headcount me nahi; QA tag Neha Pillay (ab QA, pehle agent) ki purani agent sale hai.</p></div>';
   var FIRST=40,CHUNK=150,CLOSE='</tbody></table></div>';
+  agwEmit(host,h,RH,tail,unRow);
+  AGWC.sig=sig0;AGWC.pre=h;AGWC.RH=RH;AGWC.tail=tail;AGWC.unRow=unRow;
+ }
+ /* one insertion path for both cases: the first 40 rows paint now, the rest follow in chunks */
+ function agwEmit(host,h,RH,tail,unRow){
+  var FIRST=40,CHUNK=150,CLOSE='</tbody></table></div>';
   var cut=tail.indexOf(CLOSE);
   var note=cut>=0?tail.slice(cut+CLOSE.length):'';
   host.insertAdjacentHTML('afterbegin',h+RH.slice(0,FIRST).join('')+CLOSE+note);
@@ -4784,7 +4789,6 @@ var BUILD="139";
    }else if(unRow){tb.insertAdjacentHTML('beforeend',unRow)}
   }
   agwBindQ();
-  try{var _elc=document.getElementById('agwm');if(_elc){AGWC.sig=agwSig();AGWC.html=_elc.outerHTML}}catch(e){}
  }
  document.addEventListener('click',function(e){
   var b=e.target&&e.target.closest?e.target.closest('button'):null;if(!b)return;
