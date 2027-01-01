@@ -6211,7 +6211,9 @@ async function onRequest(context) {
       const h = await cGet("proscfg/v2");
       if (h) { const o = JSON.parse(h); if (o && o.v) { _pcV = o.v; _pcAge = Math.max(0, Math.round((Date.now() - (o.t || 0)) / 1000)); } }
     } catch (e) {}
-    if (_pcV && _pcAge < 600) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge }) }, 200);
+    /* build 318c: an empty config is not worth caching - it was written once when the build
+       failed and then served for ten minutes, hiding the real sources. */
+    if (_pcV && (_pcV.sources || []).length && _pcAge < 600) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge }) }, 200);
     try {
       let p = null;
       try { p = JSON.parse(await prosPayloadFor(context.env, "")); } catch (e) { p = null; }
@@ -6233,7 +6235,7 @@ async function onRequest(context) {
         sources: src.map(function (s) { return { month: s.month || (p && p.month) || "", centre: s.title || "", seed: false, updatedAt: s.updatedAt || "" }; }),
         month: (p && p.month) || "", nowIst: (p && p.nowIst) || "", readAt: new Date().toISOString(), age: 0
       };
-      try { await cPut("proscfg/v2", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {}
+      if ((v.sources || []).length) { try { await cPut("proscfg/v2", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {} }
       return json({ ok: true, v: v }, 200);
     } catch (e) {}
     if (_pcV) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge, stale: 1 }) }, 200);
