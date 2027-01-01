@@ -4064,46 +4064,54 @@ async function onRequest(context) {
       const textP = await prosPayloadFor(context.env, wantP);
       await caches.default.put(prosCacheKey(wantP), new Response(JSON.stringify({ t: Date.now(), text: textP }), { headers: { "content-type": "application/json" } }));
     };
+    /* build 314a (1 Jan, main): two 1102s in one evening. One invocation now does ONE small
+       unit - either the all-centres payload or one centre - with a 5 s budget, and the unit
+       rotates every pass. A unit that blows up is skipped for 2 minutes so the pass never
+       dies. Every unit's wall time is logged so the heavy one can be named. */
+    const UNITS = ["", "Malad", "Navi Mumbai", "Pune", "Thane"];
+    const WL_KEY = "warmlog/v1";
+    async function wlog(entry) {
+      try {
+        const cur = await cGet(WL_KEY);
+        let arr = [];
+        try { arr = JSON.parse(cur || "[]") || []; } catch (e) { arr = []; }
+        arr.unshift(entry);
+        await cPut(WL_KEY, JSON.stringify(arr.slice(0, 60)), 86400);
+      } catch (e) {}
+    }
+    async function backoffGet(u) { try { const r = await cGet("warmoff/" + (u || "all")); return r ? Number(r) || 0 : 0; } catch (e) { return 0; } }
+    async function backoffSet(u, ms) { try { await cPut("warmoff/" + (u || "all"), String(Date.now() + ms), Math.round(ms / 1000) + 60); } catch (e) {} }
     if (onlyP) {
-      try { await warmOneP(onlyP); done.push(onlyP + ":ok"); }
-      catch (e) { done.push(onlyP + ":err:" + String((e && e.message) || e).slice(0, 90)); }
+      const t0s = Date.now();
+      try {
+        await warmOneP(onlyP);
+        done.push(onlyP + ":ok");
+        await wlog({ t: Date.now(), unit: onlyP, ms: Date.now() - t0s, ok: 1 });
+      } catch (e) {
+        const msgS = String((e && e.message) || e);
+        done.push(onlyP + ":err:" + msgS.slice(0, 90));
+        await wlog({ t: Date.now(), unit: onlyP, ms: Date.now() - t0s, ok: 0, err: msgS.slice(0, 80) });
+      }
       return json({ ok: true, v: done }, 200);
     }
-    /* build 313q (1 Jan, main): the combined call used to walk all five payloads in one
-       invocation, so the last centre (Thane) hit "Too many subrequests" and the answer carried
-       an err. A centre that is not rebuilt this pass now keeps the copy already in the cache
-       and says how old it is; the order rotates every pass so no centre is always the one
-       dropped. The all-centres payload is always built first, so Vikas's page stays warm. */
+    let idxP = 0;
+    try { const r0 = await caches.default.match(PROS_ROT_KEY); if (r0) idxP = (Number(await r0.text()) || 0) % UNITS.length; } catch (e) {}
+    try { await caches.default.put(PROS_ROT_KEY, new Response(String((idxP + 1) % UNITS.length))); } catch (e) {}
+    const unitP = UNITS[idxP];
+    const offP = await backoffGet(unitP);
+    if (offP > Date.now()) {
+      return json({ ok: true, v: [(unitP || "all") + ":backoff(" + Math.round((offP - Date.now()) / 1000) + "s)"] }, 200);
+    }
     const t0P = Date.now();
-    /* build 313r: two payload builds per invocation at most. The all-centres payload already
-       rebuilds the oldest centre itself, so rotating one extra centre per pass keeps every
-       centre fresh without the CPU/subrequest bill that produced 1102. */
-    const BUDGET_MS = 12000, MAX_BUILDS = 2;
-    let buildsP = 0;
-    const ALLC = ["Malad", "Navi Mumbai", "Pune", "Thane"];
-    let curP = 0;
-    try { const rr = await caches.default.match(PROS_ROT_KEY); if (rr) curP = (Number(await rr.text()) || 0) % ALLC.length; } catch (e) {}
-    const orderP = [""].concat(ALLC.slice(curP), ALLC.slice(0, curP));
-    try { await caches.default.put(PROS_ROT_KEY, new Response(String((curP + 1) % ALLC.length))); } catch (e) {}
-    let stopP = false;
-    for (let pi = 0; pi < orderP.length; pi++) {
-      const wantP = orderP[pi];
-      if (!stopP && ((Date.now() - t0P) > BUDGET_MS || buildsP >= MAX_BUILDS)) stopP = true;
-      if (!stopP) {
-        buildsP++;
-        try { await warmOneP(wantP); done.push((wantP || "all") + ":ok"); continue; }
-        catch (e) {
-          const msgP = String((e && e.message) || e);
-          if (/Too many subrequests/i.test(msgP)) stopP = true;
-          else { done.push((wantP || "all") + ":err:" + msgP.slice(0, 90)); continue; }
-        }
-      }
-      let ageS = null;
-      try {
-        const cc = await caches.default.match(prosCacheKey(wantP));
-        if (cc) { const jj = JSON.parse(await cc.text()); if (jj && jj.t) ageS = Math.round((Date.now() - jj.t) / 1000); }
-      } catch (e) {}
-      done.push((wantP || "all") + (ageS != null ? ":ok-cached(" + ageS + "s)" : ":deferred"));
+    try {
+      await warmOneP(unitP);
+      done.push((unitP || "all") + ":ok");
+      await wlog({ t: Date.now(), unit: unitP || "all", ms: Date.now() - t0P, ok: 1 });
+    } catch (e) {
+      const msgP = String((e && e.message) || e);
+      if (/Too many subrequests|1102/i.test(msgP)) await backoffSet(unitP, 2 * 60 * 1000);
+      done.push((unitP || "all") + ":err:" + msgP.slice(0, 90));
+      await wlog({ t: Date.now(), unit: unitP || "all", ms: Date.now() - t0P, ok: 0, err: msgP.slice(0, 80) });
     }
     return json({ ok: true, v: done }, 200);
   }
@@ -5121,6 +5129,17 @@ async function onRequest(context) {
   // Build 72 probe: does a last-known-good copy exist for this fn/args? Read-only.
   /* build 313z (preview): why does isRevoked say yes for a fresh token? Prints every
      ingredient of the answer for one token. Warm-secret only. */
+  if (fn === "__warmLog") {
+    if (!warmOk(context.env, args[0])) return json({ ok: false, error: "No access." }, 200);
+    try {
+      const raw = await cGet("warmlog/v1");
+      const arr = JSON.parse(raw || "[]") || [];
+      const by = {};
+      arr.forEach(function (e) { const u = e.unit || "all"; by[u] = by[u] || { n: 0, ms: 0, max: 0, err: 0 }; by[u].n++; by[u].ms += e.ms || 0; by[u].max = Math.max(by[u].max, e.ms || 0); if (!e.ok) by[u].err++; });
+      Object.keys(by).forEach(function (u) { by[u].avg = Math.round(by[u].ms / by[u].n); delete by[u].ms; });
+      return json({ ok: true, v: { recent: arr.slice(0, 12), by: by } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
   if (fn === "__revProbe") {
     const _prOk = warmOk(context.env, args[0]) || !!(await readSession(context.env, String(args[0] || "")));
     if (!_prOk) return json({ ok: false, error: "No access." }, 200);
