@@ -86,6 +86,21 @@ for f in "$ROOT"/site/*.js; do
   esac
 done
 
+# ---------- 2d. no hardcoded secret fallbacks (repo is public) ----------
+# A literal default for a secret means anyone reading the repo can forge tokens or call
+# privileged RPCs. Missing env must fail closed, never fall back to a constant.
+for f in $WORKERS; do
+  if grep -nE '^[^/]*\b[A-Z0-9_]*FALLBACK[A-Z0-9_]*[[:space:]]*=[[:space:]]*"[^"]{6,}"' "$f" >/dev/null 2>&1; then
+    fail "hardcoded *_FALLBACK literal in ${f#$ROOT/} (use env, fail closed)"
+  fi
+  if grep -nE '(SESS_KEY|WARM_SECRET|CRON_SECRET)[[:space:]]*\|\|[[:space:]]*"[^"]{3,}"' "$f" >/dev/null 2>&1; then
+    fail "secret env read with a literal default in ${f#$ROOT/} (fail closed instead)"
+  fi
+  if grep -q 'b28-hub-sess-9c41f7a2e5d84b17' "$f" 2>/dev/null; then
+    fail "old hardcoded session key literal is back in ${f#$ROOT/}"
+  fi
+done
+
 # ---------- 3. the Ask AI page file ----------
 AI="$ROOT/site/hub-ai.js"
 if [ -f "$AI" ]; then
