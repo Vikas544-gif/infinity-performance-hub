@@ -76,7 +76,7 @@
     [].forEach.call(document.querySelectorAll("#aiChips .aichip"), function (b) {
       b.onclick = function () { document.getElementById("aiQ").value = b.textContent; ask(); };
     });
-    document.getElementById("aiGo").onclick = ask;
+    document.getElementById("aiGo").onclick = function () { ask(); };
     document.getElementById("aiQ").addEventListener("keydown", function (e) { if (e.key === "Enter") ask(); });
     document.getElementById("aiClose").onclick = function () { p.classList.remove("on"); };
     document.getElementById("aiLang").onclick = function () { LANG = (LANG === "hi" ? "en" : "hi"); this.textContent = (LANG === "hi" ? "EN" : "हिं"); var last = p.getAttribute("data-lastq"); if (last) ask(last); };
