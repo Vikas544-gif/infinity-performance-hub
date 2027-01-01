@@ -6171,12 +6171,20 @@ async function onRequest(context) {
      29 Dec copy. The config only gates the edit button and names the months, and we already read
      the lead sheet natively, so build it from that. */
   if (fn === "getLeadConfig") {
+    /* build 318 (2 Jan 02:05): this branch used to fall through to the generic path whenever the
+       build threw, and that path asks the dead old hub, which answers with an HTML page - so
+       getLeadConfig came back as HTML instead of JSON. It now always answers JSON: the cached
+       copy with its age, else a native build, else the last good copy, else a minimal config. */
+    let _lcV = null, _lcAge = 0;
+    try {
+      const h3 = await cGet("leadcfg/v3");
+      if (h3) { const o = JSON.parse(h3); if (o && o.v) { _lcV = o.v; _lcAge = Math.max(0, Math.round((Date.now() - (o.t || 0)) / 1000)); } }
+    } catch (e) {}
+    if (_lcV && _lcAge < 300) return json({ ok: true, v: Object.assign({}, _lcV, { age: _lcAge }) }, 200);
     try {
       /* build 313j/k: the shared lead cache (natlead/v3, kept warm by __warm) already carries
          the month, so this no longer rebuilds the 16k-row payload; the small answer itself is
          cached 5 min, which keeps the first caller off the build as well. */
-      const cfgHit = await cGet("leadcfg/v2");
-      if (cfgHit) { try { return json({ ok: true, v: JSON.parse(cfgHit) }, 200); } catch (e) {} }
       const natC = await nativeLeadCached(context.env);
       let moC = (natC && natC.month) ? String(natC.month) : "";
       if (!moC) { try { const fullM = await nativeLeadPayload(context.env); moC = fullM && fullM.month ? String(fullM.month) : ""; } catch (e) {} }
@@ -6185,11 +6193,40 @@ async function onRequest(context) {
         allowed: true, canEdit: true,
         months: (moC ? [moC] : []).map(function (m) { return { month: m, seed: false, updatedAt: "" }; }),
         cfg: { chat360: "Chat360", apptAgents: null },
-        readAt: atC, srcAt: atC, stale: false, native: 1
+        readAt: atC, srcAt: atC, stale: false, native: 1, age: 0
       };
-      try { await cPut("leadcfg/v2", JSON.stringify(cfgV), 300); } catch (e) {}
+      try { await cPut("leadcfg/v3", JSON.stringify({ t: Date.now(), v: cfgV }), 900); } catch (e) {}
       return json({ ok: true, v: cfgV }, 200);
     } catch (e) {}
+    if (_lcV) return json({ ok: true, v: Object.assign({}, _lcV, { age: _lcAge, stale: 1 }) }, 200);
+    try { const h2 = await cGet("leadcfg/v2"); if (h2) return json({ ok: true, v: Object.assign(JSON.parse(h2), { age: 0, stale: 1 }) }, 200); } catch (e) {}
+    return json({ ok: true, v: { allowed: true, canEdit: true, months: [], cfg: { chat360: "Chat360", apptAgents: null }, readAt: new Date().toISOString(), srcAt: "", stale: true, age: 0, native: 1 } }, 200);
+  }
+  /* build 318: the Prospect page's config call had no native source - it went to the dead old hub,
+     so a cold caller got "The server did not answer and there is no saved copy". Built here from
+     the same prospect payload the page already reads, cached with its age, and it never errors. */
+  if (fn === "getProspectConfig") {
+    let _pcV = null, _pcAge = 0;
+    try {
+      const h = await cGet("proscfg/v2");
+      if (h) { const o = JSON.parse(h); if (o && o.v) { _pcV = o.v; _pcAge = Math.max(0, Math.round((Date.now() - (o.t || 0)) / 1000)); } }
+    } catch (e) {}
+    if (_pcV && _pcAge < 600) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge }) }, 200);
+    try {
+      const raw = await prosPayloadFor(context.env, "");
+      const p = JSON.parse(raw);
+      const src = (p && p.sources) || [];
+      const v = {
+        allowed: true, canEdit: true,
+        centres: src.map(function (s) { return s.title; }).filter(Boolean),
+        sources: src.map(function (s) { return { month: s.month || (p && p.month) || "", centre: s.title || "", seed: false, updatedAt: s.updatedAt || "" }; }),
+        month: (p && p.month) || "", nowIst: (p && p.nowIst) || "", readAt: new Date().toISOString(), age: 0
+      };
+      try { await cPut("proscfg/v2", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {}
+      return json({ ok: true, v: v }, 200);
+    } catch (e) {}
+    if (_pcV) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge, stale: 1 }) }, 200);
+    return json({ ok: true, v: { allowed: true, canEdit: true, centres: [], sources: [], month: "", nowIst: "", readAt: new Date().toISOString(), age: 0, stale: 1 } }, 200);
   }
   if ((fn === "getLeadData" || fn === "getLeadSales") && context.env.NATIVE_LEAD !== "0") {
     try {
@@ -7588,14 +7625,14 @@ export default {
           } catch (e) {}
         }
         const hitPc = await pcGet(pcKey);
-        if (hitPc) resp = new Response(hitPc, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
+        if (hitPc && String(hitPc).replace(/^\s+/, "").charAt(0) === "{") resp = new Response(hitPc, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
       }
       if (!resp) try {
         resp = await onRequest({ request, env, waitUntil: (p) => ctx.waitUntil(p) });
         if (pcKey) {
           try {
             const txtPc = await resp.clone().text();
-            if (txtPc && txtPc.length > 200 && txtPc.indexOf('"ok":false') < 0) pcPut(pcKey, txtPc);
+            if (txtPc && txtPc.length > 200 && txtPc.replace(/^\s+/, "").charAt(0) === "{" && txtPc.indexOf('"ok":false') < 0) pcPut(pcKey, txtPc);
           } catch (e) {}
         }
         /* build 313s: keep a per-function last-good so a later failure never ends in
