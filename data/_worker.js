@@ -7321,7 +7321,10 @@ export default {
             }
             const ageMs = warmAt ? (Date.now() - Date.parse(warmAt)) : null;
             out.cache = { ranges: nR, ttlMin: Math.round(RS_TTL_MS / 60000), oldest: oldest ? new Date(oldest).toISOString() : null, warmAt: warmAt || null };
-            out.cacheWarm = ageMs !== null && ageMs < RS_TTL_MS;
+            /* build 313t: the KV warm marker is unreliable (the daily KV write cap has already
+               eaten writes today), so the sheet-range ages decide: if the oldest range was read
+               inside the TTL, the cache is warm, whatever the marker says. */
+            out.cacheWarm = (ageMs !== null && ageMs < RS_TTL_MS) || (oldest && (Date.now() - oldest) < RS_TTL_MS);
             out.lastRefresh = warmAt || null;
           } catch (e) { out.cache = { error: String((e && e.message) || e).slice(0, 120) }; out.cacheWarm = false; }
           try { const arr = JSON.parse((await env.KV.get(ERR_KEY)) || "[]") || []; out.errors = { count: arr.length, last: arr[0] || null }; } catch (e) { out.errors = { count: 0, last: null }; }
