@@ -5370,7 +5370,7 @@ async function onRequest(context) {
       const qA = String(aA.q || "").slice(0, 300);
       if (!qA) return json({ ok: false, error: "Sawal khali hai." }, 200);
       const rA = await aiAnswer(context.env, uidA, qA, String(aA.lang || "hi"));
-      const rec = { t: new Date().toISOString(), by: uidA, q: qA, intent: (rA && rA.v && rA.v.intent) || "error", ok: !!(rA && rA.ok), head: (rA && rA.v && rA.v.head) || (rA && rA.error) || "" };
+      const rec = { t: new Date().toISOString(), by: uidA, q: qA, intent: (rA && rA.v && rA.v.intent) || "error", ok: !!(rA && rA.ok), head: (rA && rA.v && rA.v.head) || (rA && rA.error) || "", path: (rA && rA.v && rA.v.path) || "", tool: (rA && rA.v && rA.v.tool) || "", ms: (rA && rA.v && rA.v.ms) || 0 };
       try { waitUntil(aiLogPush(context.env, rec)); } catch (e) { try { await aiLogPush(context.env, rec); } catch (e2) {} }
       return json(rA, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
@@ -6492,8 +6492,11 @@ async function aiAnswerV1(env, uid, q, lang) {
     return { ok: true, v: { intent: "help", head: "Ye sawal mere paas nahi hai - main sirf Hub ke data se jawab deta hoon.", lines: ["Pooch sakte hain: \"December me Thane ka conversion kitna tha?\"", "\"Kaun 3 agents sabse peeche hain?\"", "\"Prospect vs sale ka gap kahan hai?\"", "\"Kal ka din kaisa tha?\"", "\"Is mahine ka total sale?\"", "\"Sabse top 3 agents kaun?\""], source: "", period: "" } };
   }
 
+  const askedMonthV1 = /\b(20\d\d)\b|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|pichl|last month/i.test(s);
   const led = await aiSalesV(env);
   const byCenter = led.byCenter || {}, byMonth = led.byMonth || {}, byAgent = led.byAgent || {};
+  /* default month = data ka latest month, wall-clock nahi */
+  if (!askedMonthV1) { const lm1 = aiLatestMonth(byMonth); if (lm1) { mo.key = lm1.key; mo.label = lm1.label; mo.ym = lm1.ym; mo.m = lm1.m; mo.y = lm1.y; } }
   let monthTotal = byMonth[mo.key];
   const askedMonth = /\b(20\d\d)\b|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|pichl|last month/i.test(s);
   if ((monthTotal === undefined || monthTotal === null) && !askedMonth) {
@@ -6668,6 +6671,20 @@ const AI_TOOL_DOC = [
   "getGap{month, centre} -> committed vs paid vs sale ka gap"
 ].join("\n");
 
+/* data ka latest month (string sort galat, date se compare) */
+function aiMonthOrd(k) {
+  const m = /^([A-Za-z]{3})\s+(\d{4})$/.exec(String(k || ""));
+  if (!m) return -1;
+  const i = AI_MON3.indexOf(m[1].slice(0, 1).toUpperCase() + m[1].slice(1, 3).toLowerCase());
+  return i < 0 ? -1 : Number(m[2]) * 12 + i;
+}
+function aiLatestMonth(byMonth) {
+  let best = "", bo = -1;
+  Object.keys(byMonth || {}).forEach(function (k) { const o = aiMonthOrd(k); if (o > bo) { bo = o; best = k; } });
+  if (!best) return null;
+  const mi = AI_MON3.indexOf(best.slice(0, 3));
+  return { key: best, label: AI_MON[mi] + " " + best.slice(4), ym: best.slice(4) + "-" + (mi < 9 ? "0" + (mi + 1) : String(mi + 1)), m: mi, y: Number(best.slice(4)) };
+}
 function aiYmToObj(ym) {
   const raw = String(ym || "").trim();
   const m = /^(\d{4})-(\d{2})$/.exec(raw);
@@ -6685,12 +6702,13 @@ function aiAnswerObj(head, lines, source, period, centre, extra) {
 /* --- tools: each returns {head, lines, source, period} or throws --- */
 async function aiToolRun(env, sc, name, a) {
   const allowed = sc.centres;
-  const mo = aiYmToObj(a && a.month);
+  let mo = aiYmToObj(a && a.month);
   const wantC = String((a && a.centre) || "").trim();
   if (wantC && allowed.indexOf(wantC) < 0) return aiAnswerObj("Aapke paas " + wantC + " ka access nahi hai.", ["Aapke centres: " + allowed.join(", ") + "."], "Access Control", "", "");
   const centres = wantC ? [wantC] : allowed.slice();
   const led = await aiSalesV(env);
   const byCenter = led.byCenter || {}, byMonth = led.byMonth || {};
+  if (!(a && a.month)) { const lm2 = aiLatestMonth(byMonth); if (lm2) mo = lm2; }
 
   if (name === "getSales") {
     const cm = byCenter[mo.key] || {};
@@ -6805,15 +6823,17 @@ async function aiAnswer(env, uid, q, lang) {
   const now = aiIst();
   const nowLabel = now.getUTCDate() + " " + AI_MON[now.getUTCMonth()] + " " + now.getUTCFullYear();
   let v2err = "";
+  const hasKey = !!((env && (env.GEMINI_KEY || env.GEMINI_API_KEY)));
+  const modelName = (env && env.GEMINI_MODEL) || "gemini-3.1-flash-lite";
   try {
     const plan = await aiLlmPlan(env, String(q || ""), sc.centres, nowLabel);
     if (plan && plan.tool) {
       const out = await aiToolRun(env, sc, String(plan.tool), plan.args || {});
-      if (out && out.ok) { out.v.path = "llm"; out.v.tool = plan.tool; out.v.ms = Date.now() - t0; return out; }
+      if (out && out.ok) { out.v.path = "llm"; out.v.tool = plan.tool; out.v.ms = Date.now() - t0; out.v.llm = { key: hasKey, model: modelName, plan: true }; return out; }
     }
   } catch (e) { v2err = String((e && e.message) || e); }
   const r = await aiAnswerV1(env, uid, q, lang);
-  try { if (r && r.v) { r.v.path = "v1"; r.v.ms = Date.now() - t0; if (v2err) r.v.v2err = v2err.slice(0, 120); } } catch (e) {}
+  try { if (r && r.v) { r.v.path = "v1"; r.v.ms = Date.now() - t0; r.v.llm = { key: hasKey, model: modelName, plan: false }; if (v2err) r.v.v2err = v2err.slice(0, 120); } } catch (e) {}
   return r;
 }
 
