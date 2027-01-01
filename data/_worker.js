@@ -6221,6 +6221,50 @@ let waitMs = CFG_NOWAIT[fn] ? 400 : (fn === "getAttDcData" ? 900 : (age > 7 * 60
     }
     if (best) return send(best.text, "cold-fallback", best.text);
   } catch (e) {}
+  /* build 313p (1 Jan, Vikas/main): getUpload used to end in this 504 whenever the old worker
+     was unreachable. The upload register lives in the sheet itself ('Dashboard Upload' tab), so
+     read it here instead of failing: the page always gets the list plus the age of the newest
+     upload. Read-only, no KV write, so a KV write cap cannot break it. */
+  if (fn === "getUpload") {
+    try {
+      const rows = await readRange(context.env, SHEET_DASH, "'Dashboard Upload'!A1:AB2000");
+      const hdr = (rows[0] || []).map(function (x) { return String(x === undefined || x === null ? "" : x).trim(); });
+      const ix = {};
+      for (let i = 0; i < hdr.length; i++) ix[hdr[i]] = i;
+      const recs = [];
+      for (let r = 1; r < rows.length; r++) {
+        const row = rows[r] || [];
+        const at = String(row[ix["Uploaded At"]] || "");
+        if (!at) continue;
+        recs.push({
+          at: at,
+          uploadId: String(row[ix["Upload ID"]] || ""),
+          centre: String(row[ix["Centre"]] || ""),
+          type: String(row[ix["Report Type"]] || ""),
+          file: String(row[ix["File Name"]] || ""),
+          key: String(row[ix["Row Key"]] || ""),
+        });
+      }
+      recs.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+      const at0 = recs.length ? recs[0].at : null;
+      const ageS = at0 ? Math.max(0, Math.round((Date.now() - (Date.parse(at0) || 0)) / 1000)) : null;
+      return json({
+        ok: true,
+        v: {
+          uploads: recs.slice(0, 500),
+          rows: recs.length,
+          at: at0,
+          age: ageS,
+          source: "sheet-native",
+          note: recs.length
+            ? "Read live from the Dashboard Upload tab. Newest upload " + istStamp(Date.parse(at0) || 0) + "."
+            : "The Dashboard Upload tab has no upload rows yet.",
+        },
+      }, 200);
+    } catch (e) {
+      return json({ ok: true, v: { uploads: [], rows: 0, at: null, age: null, source: "sheet-native", note: "The Dashboard Upload tab could not be read: " + String((e && e.message) || e) } }, 200);
+    }
+  }
   return json({ ok: false, error: "The server did not answer and there is no saved copy. Press Try again." }, 504);
 }
 
