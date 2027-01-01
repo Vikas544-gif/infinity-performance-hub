@@ -2812,7 +2812,68 @@ async function verifyV2(c, pass) {
 
 async function mintSession(env, uid) {
   const exp = Date.now() + SESS_TTL_MS;
-  return "s1." + b64u(new TextEncoder().encode(uid)) + "." + exp + "." + (await sessSig(env, uid + "." + exp));
+  const tok = "s1." + b64u(new TextEncoder().encode(uid)) + "." + exp + "." + (await sessSig(env, uid + "." + exp));
+  try { await d1SessionAdd(env, tok, uid); } catch (e) {}
+  return tok;
+}
+/* ---- build 313w (1 Jan, main): sessions and revocations live in D1 ----
+   KV's 1,000 writes/day cap made logout silently fail (the revoke marker never landed).
+   D1's free tier is 100k writes/day. Only session ids and revoke times go here - no lead,
+   sale or sheet data. Every call is optional: no binding or a failed query keeps the old
+   KV / Cache behaviour. */
+const REVC = new Map();   // tid -> {rev:bool, t:ms}
+async function d1Ensure(env) {
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS hub_sessions (tid TEXT PRIMARY KEY, uid TEXT, issued INTEGER, revoked_at INTEGER)").run();
+    return true;
+  } catch (e) { return false; }
+}
+async function d1SessionAdd(env, tok, uid) {
+  try {
+    if (!env.DB) return false;
+    const tid = (await sha(String(tok))).slice(0, 40);
+    try {
+      await env.DB.prepare("INSERT OR REPLACE INTO hub_sessions (tid, uid, issued, revoked_at) VALUES (?,?,?,NULL)").bind(tid, String(uid), Date.now()).run();
+    } catch (e) {
+      await d1Ensure(env);
+      await env.DB.prepare("INSERT OR REPLACE INTO hub_sessions (tid, uid, issued, revoked_at) VALUES (?,?,?,NULL)").bind(tid, String(uid), Date.now()).run();
+    }
+    REVC.delete(tid);
+    return true;
+  } catch (e) { return false; }
+}
+async function d1Revoke(env, tok) {
+  try {
+    if (!env.DB) return false;
+    const tid = (await sha(String(tok))).slice(0, 40);
+    try {
+      await env.DB.prepare("UPDATE hub_sessions SET revoked_at=? WHERE tid=?").bind(Date.now(), tid).run();
+    } catch (e) {
+      await d1Ensure(env);
+      await env.DB.prepare("UPDATE hub_sessions SET revoked_at=? WHERE tid=?").bind(Date.now(), tid).run();
+    }
+    REVC.set(tid, { rev: true, t: Date.now() });
+    return true;
+  } catch (e) { return false; }
+}
+async function d1IsRevoked(env, tok) {
+  try {
+    if (!env.DB) return null;
+    const tid = (await sha(String(tok))).slice(0, 40);
+    const c = REVC.get(tid);
+    if (c && Date.now() - c.t < 60000) return c.rev;
+    let row = null;
+    try {
+      row = await env.DB.prepare("SELECT revoked_at FROM hub_sessions WHERE tid=?").bind(tid).first();
+    } catch (e) {
+      await d1Ensure(env);
+      row = await env.DB.prepare("SELECT revoked_at FROM hub_sessions WHERE tid=?").bind(tid).first();
+    }
+    const rev = !!(row && row.revoked_at);
+    REVC.set(tid, { rev: rev, t: Date.now() });
+    if (REVC.size > 500) { const k = REVC.keys().next().value; REVC.delete(k); }
+    return rev;
+  } catch (e) { return null; }
 }
 // ---- build 312z: real logout ----
 // The session token is a stateless HMAC (uid.exp.sig), so signing out only cleared the
@@ -2851,11 +2912,16 @@ async function revokeSession(env, tok) {
     }
     let okC = false;
     try { await cPut(k, "1", left); okC = true; } catch (e) {}
-    return okKv || okC;
+    /* build 313w: the durable marker is the D1 row */
+    const okD1 = await d1Revoke(env, tok);
+    return okD1 || okKv || okC;
   } catch (e) { return false; }
 }
 async function isRevoked(env, tok) {
   try {
+    /* build 313w: D1 first - it is the durable store now */
+    const d1r = await d1IsRevoked(env, tok);
+    if (d1r === true) return true;
     const k = await revMark(env, tok);
     if (!k) return false;
     /* one source of truth: KV. The Cache API marker was written too but a read from it

@@ -111,6 +111,17 @@ else
   fail "site/hub-ai.js missing"
 fi
 
+# ---------- 4. signOut revoke must not regress ----------
+# 1 Jan: a signed-out token kept reading cached payloads, and the revoke marker itself was
+# lost whenever the KV write cap was gone. These greps guard the three pieces that fixed it.
+W="$ROOT/data/_worker.js"
+grep -q 'async function d1Revoke' "$W" || fail "signOut revoke: D1 revoke helper missing"
+grep -q 'async function d1IsRevoked' "$W" || fail "signOut revoke: D1 revoke check missing"
+grep -q 'build 313v (1 Jan, main): a signed-out token still got its cached payload' "$W" || fail "signOut revoke: revocation must be checked before the payload cache"
+awk '/build 313v \(1 Jan, main\): a signed-out token still got its cached payload/{f=1} f&&/let resp = null;/{print NR; exit}' "$W" | grep -q . || fail "signOut revoke: revoke check is not placed before the payload cache"
+grep -q 'if (await isRevoked(env, tok)) return null;' "$W" || fail "signOut revoke: readSession must refuse a revoked token"
+say "OK   revoke  D1 session + revoke check present before the payload cache"
+
 # ---------- result ----------
 if [ "$FAIL" -ne 0 ]; then
   say ""
