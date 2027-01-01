@@ -5850,7 +5850,10 @@ async function onRequest(context) {
       return await staleServe(context.env, LK, async function () {
         const sk = "snap2:" + uid + ":" + fn + ":" + (await sha(JSON.stringify(args.slice(1) || []))).slice(0, 24);
         const nat = await nativeLeadPayload(context.env);
-        let v = { dict: nat.dict || {}, nw: nat.nw || [], rp: nat.rp || [], ap: [], tlOrder: [], warn: "", months: [], cfg: null, drill: {}, month: nat.month, readAt: nat.srcAt, srcAt: nat.srcAt, native: 1 };
+        /* build 316c: 360/E&G ka month list report FILES se aata tha, jo ab native path me
+           khaali tha - is liye December ka data hote hue bhi page "no files yet" dikhata tha.
+           Ab wo month list lead sheet ke apne month se banti hai. */
+        let v = { dict: nat.dict || {}, nw: nat.nw || [], rp: nat.rp || [], ap: [], tlOrder: [], warn: "", months: (nat.month ? [String(nat.month)] : []), cfg: null, drill: {}, month: nat.month, readAt: nat.srcAt, srcAt: nat.srcAt, native: 1 };
         try {
           const prev = (await cGet("snap/" + sk)) || (await cGet("lastgood/" + sk));
           if (prev) {
