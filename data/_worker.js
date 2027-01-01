@@ -6467,7 +6467,7 @@ function aiSrcLine(intent, monthLabel) {
   if (intent === "day") return "Source: Sales Report tab, sale date";
   return "Source: Sales Report tab (sale date, " + monthLabel + ")";
 }
-async function aiAnswer(env, uid, q, lang) {
+async function aiAnswerV1(env, uid, q, lang) {
   const sc = await aiAllowedCentres(env, uid);
   if (!sc) return { ok: false, error: "No access." };
   if (!sc.centres.length) return { ok: false, error: "Is login ke paas koi centre assign nahi hai. Owner se Access Control me centre set karwao.", noAccess: true };
@@ -6652,28 +6652,169 @@ async function aiAnswer(env, uid, q, lang) {
   return { ok: true, v: { intent: "sales", head: head, lines: out, source: aiSrcLine("sales", mo.label), period: mo.label, centre: wantC } };
 }
 
-/* build 282g (1 Jan): rlCount's definition was missing on master while the call site was there
-   (every RPC would have thrown "rlCount is not defined"), so it is restored here together with
-   the error log and the /health checks. */
-function rlHash(x) { let h = 2166136261; for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-async function rlCount(key) {
-  const bucket = Math.floor(Date.now() / 60000);
-  const u = new Request("https://hub-ratelimit.internal/" + encodeURIComponent(rlHash(key) + "-" + bucket));
-  let n = 0;
-  try { const r = await caches.default.match(u); if (r) n = Number(await r.text()) || 0; } catch (e) {}
-  n++;
-  try { await caches.default.put(new Request(u.url), new Response(String(n), { headers: { "cache-control": "max-age=180" } })); } catch (e) {}
-  return { n: n, retryAfter: 60 - (Math.floor(Date.now() / 1000) % 60) };
+/* ===== build 314 (1 Jan 2027): Ask AI v2 - tools + LLM plan, v1 as the floor =====
+   LLM (Gemini, free key) sirf sawal samajhta hai aur tool chunta hai. Har number
+   tool se aata hai, tool bhi wahi builders use karte hain jo Hub ke pages use karte
+   hain. LLM na ho / fail ho / galat plan de -> seedha v1 (deterministic). */
+
+const AI_TOOL_DOC = [
+  "getSales{month:'YYYY-MM'|'', centre:''} -> month ke sale (count), centre-wise",
+  "getConversion{month, centre} -> sale/lead % us month ka",
+  "getLeads{month, centre} -> leads count",
+  "getProspect{month, centre} -> committed / paid / dc prospect sheet se",
+  "getTopAgents{month, centre, n} -> sabse zyada sale wale agents",
+  "getZeroAgents{month, centre} -> target hai par sale 0 wale agents",
+  "getDaySales{date:'YYYY-MM-DD', centre} -> us din ke sale",
+  "getGap{month, centre} -> committed vs paid vs sale ka gap"
+].join("\n");
+
+function aiYmToObj(ym) {
+  const raw = String(ym || "").trim();
+  const m = /^(\d{4})-(\d{2})$/.exec(raw);
+  if (m) {
+    const mi = Number(m[2]) - 1;
+    return { key: AI_MON3[mi] + " " + m[1], label: AI_MON[mi] + " " + m[1], ym: m[1] + "-" + m[2], m: mi, y: Number(m[1]) };
+  }
+  /* the model often answers "December" or "Dec 2026" - same parser the v1 engine uses */
+  return aiParseMonth(raw);
 }
-const ERR_KEY = "err:recent";
-async function errPush(env, row) {
+function aiAnswerObj(head, lines, source, period, centre, extra) {
+  return { ok: true, v: Object.assign({ intent: "tool", head: head, lines: lines, source: source, period: period || "", centre: centre || "" }, extra || {}) };
+}
+
+/* --- tools: each returns {head, lines, source, period} or throws --- */
+async function aiToolRun(env, sc, name, a) {
+  const allowed = sc.centres;
+  const mo = aiYmToObj(a && a.month);
+  const wantC = String((a && a.centre) || "").trim();
+  if (wantC && allowed.indexOf(wantC) < 0) return aiAnswerObj("Aapke paas " + wantC + " ka access nahi hai.", ["Aapke centres: " + allowed.join(", ") + "."], "Access Control", "", "");
+  const centres = wantC ? [wantC] : allowed.slice();
+  const led = await aiSalesV(env);
+  const byCenter = led.byCenter || {}, byMonth = led.byMonth || {};
+
+  if (name === "getSales") {
+    const cm = byCenter[mo.key] || {};
+    let total = 0; const lines = [];
+    for (let i = 0; i < centres.length; i++) { const c = centres[i]; const n = cm[c] || 0; total += n; if (centres.length > 1) lines.push(c + ": " + aiFmt(n) + " sale"); }
+    if (!sc.all && !wantC) lines.push("(sirf aapke centres)");
+    const head = (wantC ? wantC + ": " + aiFmt(total) + " sale (" + mo.label + ")" : mo.label + ": " + aiFmt(total) + " sale");
+    return aiAnswerObj(head, lines, "Sales Report tab (sale date, " + mo.label + ")", mo.label, wantC);
+  }
+  if (name === "getLeads" || name === "getConversion") {
+    let nat = null;
+    try { nat = await nativeLeadCached(env); } catch (e) { nat = null; }
+    const cc = (nat && nat.cc) || {};
+    const lm = aiLeadMonth(nat);
+    if (!lm || lm !== mo.ym) {
+      return aiAnswerObj("Data nahi hai: " + mo.label + " ka lead data Hub me nahi hai.", [lm ? "Lead Report sheet is waqt " + AI_MON[Number(lm.slice(5, 7)) - 1] + " " + lm.slice(0, 4) + " ka hai." : "Lead Report sheet load nahi hui."], "Lead Report sheet", mo.label, wantC);
+    }
+    let leads = 0, sales = 0; const lines = [];
+    const cm2 = byCenter[mo.key] || {};
+    for (let i = 0; i < centres.length; i++) {
+      const c = centres[i]; const e = cc[c] || {};
+      const L = (e.n || 0) + (e.r || 0), S2 = cm2[c] || 0;
+      leads += L; sales += S2;
+      if (centres.length > 1) lines.push(c + ": " + S2 + " sale / " + aiFmt(L) + " lead");
+    }
+    if (name === "getLeads") return aiAnswerObj((wantC ? wantC + ": " : mo.label + ": ") + aiFmt(leads) + " lead", lines, "Lead Report sheet (" + mo.label + ")", mo.label, wantC);
+    const pc = aiPct(sales, leads);
+    return aiAnswerObj((wantC ? wantC + " ka conversion " : "Conversion " + mo.label + ": ") + (pc === null ? "-" : pc + "%"), lines.concat([sales + " sale / " + aiFmt(leads) + " lead"]), "Sales Report tab + Lead Report sheet (" + mo.label + ")", mo.label, wantC);
+  }
+  if (name === "getProspect" || name === "getGap") {
+    let com = 0, paid = 0, sale = 0; const lines = [];
+    const cm3 = byCenter[mo.key] || {};
+    for (let i = 0; i < centres.length; i++) {
+      const c = centres[i];
+      let t = null;
+      try { const rr = await nativeAgentFunnelPros(env, { centre: c }); t = rr && rr.totals ? rr.totals : null; } catch (e) { t = null; }
+      if (!t) { lines.push(c + ": prospect sheet se data nahi aaya."); continue; }
+      const S3 = cm3[c] || 0;
+      com += t.com || 0; paid += t.mtd || 0; sale += S3;
+      if (centres.length > 1) lines.push(c + ": committed " + aiFmt(t.com || 0) + ", paid " + aiFmt(t.mtd || 0) + ", sale " + aiFmt(S3));
+    }
+    if (name === "getProspect") return aiAnswerObj((wantC ? wantC + ": " : "Prospect (" + mo.label + "): ") + "committed " + aiFmt(com) + ", paid " + aiFmt(paid), lines, "Prospect sheet (Committed / Paid)", mo.label, wantC);
+    lines.push("Gap " + aiFmt(paid - sale) + " paid vs sale.");
+    return aiAnswerObj((wantC ? wantC : "Sab centres") + ": committed " + aiFmt(com) + " vs paid " + aiFmt(paid) + ", sale " + aiFmt(sale), lines, "Prospect sheet + Sales Report tab (" + mo.label + ")", mo.label, wantC);
+  }
+  if (name === "getTopAgents" || name === "getZeroAgents") {
+    const ag = byAgentOf(led, mo.key);
+    if (name === "getTopAgents") {
+      const n = Math.max(1, Math.min(10, Number((a && a.n) || 3)));
+      const names = Object.keys(ag).sort(function (x, y) { return (ag[y] || 0) - (ag[x] || 0); }).slice(0, n);
+      if (!names.length) return aiAnswerObj("Data nahi hai: " + mo.label + " ka agent-wise sale nahi mila.", [], "Sales Report tab", mo.label, wantC);
+      return aiAnswerObj("Top " + names.length + " (" + mo.label + ")", names.map(function (nm, i) { return (i + 1) + ". " + nm + " - " + aiFmt(ag[nm]) + " sale"; }), "Sales Report tab, agent column (" + mo.label + ")", mo.label, wantC);
+    }
+    /* zero agents: target hai, sale 0 */
+    const rows = [];
+    for (let i = 0; i < centres.length; i++) {
+      try { const rr = await nativeAgentFunnelPros(env, { centre: centres[i] }); (rr && rr.pros ? rr.pros : []).forEach(function (r) { if (r && (r[4] || 0) > 0 && !(ag[r[1]] || 0)) rows.push({ c: centres[i], n: r[1], t: r[4] }); }); } catch (e) {}
+    }
+    if (!rows.length) return aiAnswerObj("Data nahi hai: zero-sale agent list nahi mili.", [], "Prospect sheet + Sales Report tab", mo.label, wantC);
+    return aiAnswerObj(rows.length + " agents target par hain par sale 0 (" + mo.label + ")", rows.slice(0, 8).map(function (r) { return r.n + " (" + r.c + ", target " + r.t + ")"; }), "Prospect sheet (target) + Sales Report tab (" + mo.label + ")", mo.label, wantC);
+  }
+  if (name === "getDaySales") {
+    const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((a && a.date) || ""));
+    if (!d) throw new Error("bad date");
+    const dkey = Number(d[3]) + "-" + AI_MON3[Number(d[2]) - 1] + "-" + d[1];
+    let rows = [];
+    try { rows = await ledgerRows(env, false); } catch (e) { rows = []; }
+    const per = {}; let tot = 0;
+    for (let i = 0; i < rows.length; i++) { const p = String(rows[i] || "").split("|"); if (p[0] !== dkey) continue; const off = p[10] === "Airoli" ? "Navi Mumbai" : p[10]; if (!off) continue; per[off] = (per[off] || 0) + 1; tot++; }
+    const lines = centres.map(function (c) { return c + ": " + aiFmt(per[c] || 0) + " sale"; });
+    const dl = Number(d[3]) + " " + AI_MON[Number(d[2]) - 1] + " " + d[1];
+    return aiAnswerObj(dl + ": " + aiFmt(wantC ? (per[wantC] || 0) : tot) + " sale", lines, "Sales Report tab, sale date", dl, wantC);
+  }
+  throw new Error("unknown tool");
+}
+function byAgentOf(led, key) { return (led.byAgent || {})[key] || {}; }
+
+/* --- LLM: sirf plan (tool + args). Koi number LLM se nahi. --- */
+async function aiLlmPlan(env, q, allowed, nowLabel) {
+  const key = (env && (env.GEMINI_KEY || env.GEMINI_API_KEY)) || "";
+  if (!key) return null;
+  const model = (env && env.GEMINI_MODEL) || "gemini-3.1-flash-lite";
+  const prompt = "Tum ek data assistant ho. Sawal ko ek tool me badlo.\n"
+    + "Tools:\n" + AI_TOOL_DOC + "\n\n"
+    + "Aaj: " + nowLabel + " (IST). Allowed centres: " + allowed.join(", ") + ".\n"
+    + "Sirf JSON do: {\"tool\":\"<name>\",\"args\":{\"month\":\"YYYY-MM\",\"centre\":\"\",\"n\":3,\"date\":\"YYYY-MM-DD\"}}. Koi text nahi.\n"
+    + "Sawal: " + q;
+  const ctrl = new AbortController();
+  const t = setTimeout(function () { ctrl.abort(); }, 6000);
   try {
-    const raw = await env.KV.get(ERR_KEY);
-    let arr = [];
-    try { arr = JSON.parse(raw || "[]") || []; } catch (e) { arr = []; }
-    arr.unshift(row);
-    await env.KV.put(ERR_KEY, JSON.stringify(arr.slice(0, 40)));
-  } catch (e) {}
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key, {
+      method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 120, responseMimeType: "application/json" } })
+    });
+    clearTimeout(t);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const txt = (((j.candidates || [])[0] || {}).content || {}).parts ? j.candidates[0].content.parts[0].text : "";
+    const plan = JSON.parse(String(txt || ""));
+    if (!plan || !plan.tool) return null;
+    return plan;
+  } catch (e) { clearTimeout(t); return null; }
+}
+
+/* --- v2 entry point: LLM plan -> tool -> answer; warna v1 --- */
+async function aiAnswer(env, uid, q, lang) {
+  const t0 = Date.now();
+  let sc = null;
+  try { sc = await aiAllowedCentres(env, uid); } catch (e) { sc = null; }
+  if (!sc) return { ok: false, error: "No access." };
+  if (!sc.centres.length) return { ok: false, error: "Is login ke paas koi centre assign nahi hai. Owner se Access Control me centre set karwao.", noAccess: true };
+  const now = aiIst();
+  const nowLabel = now.getUTCDate() + " " + AI_MON[now.getUTCMonth()] + " " + now.getUTCFullYear();
+  let v2err = "";
+  try {
+    const plan = await aiLlmPlan(env, String(q || ""), sc.centres, nowLabel);
+    if (plan && plan.tool) {
+      const out = await aiToolRun(env, sc, String(plan.tool), plan.args || {});
+      if (out && out.ok) { out.v.path = "llm"; out.v.tool = plan.tool; out.v.ms = Date.now() - t0; return out; }
+    }
+  } catch (e) { v2err = String((e && e.message) || e); }
+  const r = await aiAnswerV1(env, uid, q, lang);
+  try { if (r && r.v) { r.v.path = "v1"; r.v.ms = Date.now() - t0; if (v2err) r.v.v2err = v2err.slice(0, 120); } } catch (e) {}
+  return r;
 }
 
 export default {
