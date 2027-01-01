@@ -5372,7 +5372,7 @@ async function onRequest(context) {
       const rA = await aiAnswer(context.env, uidA, qA, String(aA.lang || "hi"));
       const rec = { t: new Date().toISOString(), by: uidA, q: qA, intent: (rA && rA.v && rA.v.intent) || "error", ok: !!(rA && rA.ok), head: (rA && rA.v && rA.v.head) || (rA && rA.error) || "", path: (rA && rA.v && rA.v.path) || "", tool: (rA && rA.v && rA.v.tool) || "", ms: (rA && rA.v && rA.v.ms) || 0 };
       let logOk = false;
-      try { await aiLogPush(context.env, rec); logOk = true; } catch (e) { logOk = false; }
+      try { logOk = await aiLogPush(context.env, rec); } catch (e) { logOk = false; }
       try { if (rA && rA.v) rA.v.logOk = logOk; } catch (e) {}
       return json(rA, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
@@ -5382,9 +5382,8 @@ async function onRequest(context) {
       const uidL = await identity(context.env, tok);
       const meL = uidL ? await meFor2(context.env, uidL) : null;
       if (!meL || !meL.owner) return json({ ok: false, error: "Only the owner can see the AI log." }, 200);
-      let arr = [];
-      try { const cur = await context.env.KV.get("ailog:recent"); if (cur) arr = JSON.parse(cur) || []; } catch (e) {}
-      return json({ ok: true, v: { rows: arr, count: arr.length, key: "ailog:recent" } }, 200);
+      const arr = await aiLogRead(context.env);
+      return json({ ok: true, v: { rows: arr, count: arr.length, store: "cache+kv", key: AI_LOG_URL } }, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
 
@@ -6451,16 +6450,31 @@ async function aiSalesV(env) {
   const j = JSON.parse(t);
   return (j && j.v) || {};
 }
+/* build 315: AI logs Cache API par (KV ka daily write budget critical cheezon ke liye bachao).
+   Cache primary, KV sirf purane rows padhne ke liye. Per-colo list hoti hai. */
+const AI_LOG_URL = "https://hub-ai-log.internal/recent";
+async function aiLogRead(env) {
+  try {
+    const r = await caches.default.match(new Request(AI_LOG_URL));
+    if (r) { const j = await r.json(); if (Array.isArray(j) && j.length) return j; }
+  } catch (e) {}
+  try {
+    const cur = await env.KV.get("ailog:recent");
+    if (cur) { const a = JSON.parse(cur); if (Array.isArray(a)) return a; }
+  } catch (e) {}
+  return [];
+}
 async function aiLogPush(env, rec) {
   try {
-    const k = "ailog:recent";
-    let arr = [];
-    try { const cur = await env.KV.get(k); if (cur) arr = JSON.parse(cur) || []; } catch (e) { arr = []; }
-    if (!Array.isArray(arr)) arr = [];
+    const arr = await aiLogRead(env);
     arr.unshift(rec);
-    if (arr.length > 250) arr = arr.slice(0, 250);
-    await env.KV.put(k, JSON.stringify(arr));
-  } catch (e) {}
+    const keep = arr.slice(0, 300);
+    await caches.default.put(new Request(AI_LOG_URL), new Response(JSON.stringify(keep), { headers: { "content-type": "application/json", "cache-control": "max-age=86400" } }));
+    const chk = await caches.default.match(new Request(AI_LOG_URL));
+    if (!chk) return false;
+    const back = await chk.json();
+    return !!(Array.isArray(back) && back[0] && back[0].t === rec.t);
+  } catch (e) { return false; }
 }
 function aiSrcLine(intent, monthLabel) {
   if (intent === "conversion") return "Source: Sales Report tab (sale date) + Lead Report sheet (" + monthLabel + ")";
