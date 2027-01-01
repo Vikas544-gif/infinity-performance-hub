@@ -4783,9 +4783,9 @@ var BUILD="139";
      if(_i>=RH.length){if(unRow)tb.insertAdjacentHTML('beforeend',unRow);return}
      var part=RH.slice(_i,_i+CHUNK).join('');_i+=CHUNK;
      tb.insertAdjacentHTML('beforeend',part);
-     setTimeout(_more,0);
+     if(window.requestIdleCallback)requestIdleCallback(_more,{timeout:400});else setTimeout(_more,0);
     };
-    setTimeout(_more,0);
+    if(window.requestIdleCallback)requestIdleCallback(_more,{timeout:400});else setTimeout(_more,0);
    }else if(unRow){tb.insertAdjacentHTML('beforeend',unRow)}
   }
   agwBindQ();
@@ -4793,7 +4793,9 @@ var BUILD="139";
  document.addEventListener('click',function(e){
   var b=e.target&&e.target.closest?e.target.closest('button'):null;if(!b)return;
   if(b.textContent.trim()!=='Agent Wise')return;
-  setTimeout(ensure,400);setTimeout(ensure,1600);setTimeout(ensure,4000);
+  /* build 313h: the first attempt waited 400 ms before doing anything - that delay was most
+     of the 'cache hit' time. Try immediately, keep the later retries for a cold data load. */
+  setTimeout(ensure,0);setTimeout(ensure,1600);setTimeout(ensure,4000);
  },true);
  window.__agwEnsure=ensure;
  window.__agwBuild=function(){var h=g();if(h)build(h)};
