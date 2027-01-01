@@ -250,7 +250,7 @@ async function nativeLeadCachedSWR(env, wait) {
         wait((async () => {
           try {
             const v = await nativeLeadPayload(env);
-            const o2 = { t: Date.now(), nw: v.nw, rp: v.rp, dict: v.dict, cc: v.cc, srcAt: v.srcAt };
+            const o2 = { t: Date.now(), nw: v.nw, rp: v.rp, dict: v.dict, cc: v.cc, srcAt: v.srcAt, month: v.month };
             await cPut(ck, JSON.stringify(o2), 60);
           } catch (e) {}
         })());
@@ -267,7 +267,7 @@ async function nativeLeadCached(env) {
     try { const o = JSON.parse(hit); if (Date.now() - (o.t || 0) < 60000) return o; } catch (e) {}
   }
   const v = await nativeLeadPayload(env);
-  const o = { t: Date.now(), nw: v.nw, rp: v.rp, dict: v.dict, cc: v.cc, srcAt: v.srcAt };
+  const o = { t: Date.now(), nw: v.nw, rp: v.rp, dict: v.dict, cc: v.cc, srcAt: v.srcAt, month: v.month };
   await cPut(ck, JSON.stringify(o), 60);
   return o;
 }
@@ -5934,24 +5934,22 @@ async function onRequest(context) {
      the lead sheet natively, so build it from that. */
   if (fn === "getLeadConfig") {
     try {
-      /* build 313j: read the SHARED lead cache (natlead/v3, kept warm by __warm) instead of
-         rebuilding the 16k-row payload - that rebuild cost the first caller ~8 s. */
+      /* build 313j/k: the shared lead cache (natlead/v3, kept warm by __warm) already carries
+         the month, so this no longer rebuilds the 16k-row payload; the small answer itself is
+         cached 5 min, which keeps the first caller off the build as well. */
+      const cfgHit = await cGet("leadcfg/v1");
+      if (cfgHit) { try { return json({ ok: true, v: JSON.parse(cfgHit) }, 200); } catch (e) {} }
       const natC = await nativeLeadCached(context.env);
-      let moC = "";
-      try {
-        const ds = (natC && natC.dict && natC.dict.d) || [];
-        let newest = "";
-        for (let i = 0; i < ds.length; i++) { const d = String(ds[i] || ""); if (d > newest) newest = d; }
-        if (newest) moC = newest.slice(0, 7);
-      } catch (e) {}
-      if (!moC) { try { const fullC = await nativeLeadPayload(context.env); moC = fullC && fullC.month ? String(fullC.month) : ""; } catch (e) {} }
+      const moC = (natC && natC.month) ? String(natC.month) : "";
       const atC = (natC && natC.srcAt) || new Date().toISOString();
-      return json({ ok: true, v: {
+      const cfgV = {
         allowed: true, canEdit: true,
         months: (moC ? [moC] : []).map(function (m) { return { month: m, seed: false, updatedAt: "" }; }),
         cfg: { chat360: "Chat360", apptAgents: null },
         readAt: atC, srcAt: atC, stale: false, native: 1
-      } }, 200);
+      };
+      try { await cPut("leadcfg/v1", JSON.stringify(cfgV), 300); } catch (e) {}
+      return json({ ok: true, v: cfgV }, 200);
     } catch (e) {}
   }
   if ((fn === "getLeadData" || fn === "getLeadSales") && context.env.NATIVE_LEAD !== "0") {
