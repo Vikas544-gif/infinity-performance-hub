@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Pre-push gate for the Infinity Hub repo.
+# Run from the repo root:  bash scripts/check.sh
+# master push = live deploy, so this must pass before any push.
+set -u
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+FAIL=0
+
+say() { printf '%s\n' "$*"; }
+fail() { printf 'BLOCKED: %s\n' "$*"; FAIL=1; }
+
+# Helpers that other code calls. Definition missing while a call site exists = broken build.
+HELPERS="rlCount errPush ERR_KEY aiLogPush aiLogRead aiWhyLine aiLatestMonth aiToolRun aiAnswer aiAnswerV1 aiMonthOrd aiAllowedCentres"
+# RPC entry points are strings in the dispatcher, not JS definitions - check them separately.
+RPC_FNS="aiAsk aiLogs"
+
+# ---------- 1. syntax of every worker file ----------
+WORKERS=""
+while IFS= read -r f; do WORKERS="$WORKERS $f"; done < <(find "$ROOT" -name '_worker.js' -not -path '*/node_modules/*' 2>/dev/null)
+if [ -z "${WORKERS// /}" ]; then
+  fail "no _worker.js found in the repo"
+fi
+
+for f in $WORKERS; do
+  tmp="$(mktemp /tmp/chk.XXXXXX.mjs)"
+  cp "$f" "$tmp"
+  if out=$(node --check "$tmp" 2>&1); then
+    say "OK   syntax  ${f#$ROOT/}"
+  else
+    fail "syntax error in ${f#$ROOT/}: $(printf '%s' "$out" | head -3 | tr '\n' ' ')"
+  fi
+  rm -f "$tmp"
+done
+
+# ---------- 2. helper definitions vs call sites ----------
+# The big one is the data worker; check every JS file for call sites, but require the
+# definition somewhere in the same file.
+while IFS= read -r f; do
+  for h in $HELPERS; do
+    calls=$(grep -c "\b$h\b" "$f" 2>/dev/null || true)
+    [ -z "$calls" ] && calls=0
+    [ "$calls" -eq 0 ] && continue
+    defs=$(grep -cE "^(async )?function $h\b|^(const|let|var) $h *=" "$f" 2>/dev/null || true)
+    [ -z "$defs" ] && defs=0
+    if [ "$defs" -eq 0 ]; then
+      fail "$h defined 0, called $calls (${f#$ROOT/})"
+    fi
+  done
+done < <(find "$ROOT" -name '*.js' -not -path '*/node_modules/*' -not -name '*.min.js' 2>/dev/null)
+
+# ---------- 2b. RPC entry points reachable from the dispatcher ----------
+for f in $WORKERS; do
+  case "$f" in *data/_worker.js) ;;
+    *) continue ;;
+  esac
+  for r in $RPC_FNS; do
+    grep -q "fn === \"$r\"" "$f" || fail "RPC $r has no dispatcher branch in ${f#$ROOT/}"
+  done
+done
+
+# ---------- 3. the Ask AI page file ----------
+AI="$ROOT/site/hub-ai.js"
+if [ -f "$AI" ]; then
+  if node --check "$AI" 2>/dev/null; then say "OK   syntax  site/hub-ai.js"; else fail "syntax error in site/hub-ai.js"; fi
+  grep -q 'aiPanel' "$AI" || fail "site/hub-ai.js has no aiPanel (page wiring missing)"
+  grep -q 'hub-ai.js' "$ROOT/site/index.html" 2>/dev/null || fail "site/index.html does not load /hub-ai.js"
+else
+  fail "site/hub-ai.js missing"
+fi
+
+# ---------- result ----------
+if [ "$FAIL" -ne 0 ]; then
+  say ""
+  say "CHECK FAILED - do not push to master (master push = live deploy)."
+  exit 1
+fi
+say ""
+say "ALL CHECKS PASSED"
+exit 0
