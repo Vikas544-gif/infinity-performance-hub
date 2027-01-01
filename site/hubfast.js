@@ -36,18 +36,17 @@
     function mk(txt, status) {
       return new Response(txt, { status: status || 200, headers: { 'content-type': 'application/json' } });
     }
-    /* the token is arg 0 and the __peek flag is the worker's cache-bust hint: neither
-       changes what comes back, so neither is part of the key. */
-    function rest(args) {
-      var a = Array.isArray(args) ? args.slice(1) : [];
-      return a.map(function (x) {
-        if (x && typeof x === 'object' && !Array.isArray(x) && x.__peek) {
-          var c = {};
-          Object.keys(x).forEach(function (k) { if (k !== '__peek') c[k] = x[k]; });
-          return c;
-        }
-        return x;
-      });
+    /* arg 0 is the session token: it is not part of the key. __peek IS part of the key and
+       is never cached: the worker answers a __peek with the snapshot summary (getMccData
+       comes back as a 12 KB summary with no leads), so reusing that text for the real call
+       would leave the 360 / Estimate & Gaps pages with no rows at all. */
+    function rest(args) { return Array.isArray(args) ? args.slice(1) : []; }
+    function hasPeek(a) {
+      for (var i = 0; i < a.length; i++) {
+        var x = a[i];
+        if (x && typeof x === 'object' && !Array.isArray(x) && x.__peek) return true;
+      }
+      return false;
     }
     function keyOf(fn, r) { return fn + '|' + JSON.stringify(r); }
     function tok() { try { return sessionStorage.getItem('ap.tok') || ''; } catch (e) { return ''; } }
@@ -94,7 +93,7 @@
         fn = String(b.fn || '');
         r = rest(b.args);
       } catch (e) { return of.apply(this, arguments); }
-      if (!READ[fn] || LIVE[fn]) return of.apply(this, arguments);
+      if (!READ[fn] || LIVE[fn] || hasPeek(r)) return of.apply(this, arguments);
 
       var k = keyOf(fn, r), now = Date.now(), e = MEMO[k];
       if (e && e.txt != null && now - e.t < (e.ok ? TTL_OK : TTL_ERR)) {
@@ -125,7 +124,7 @@
         pages.forEach(function (pg) {
           if (pg === cur) return;
           (REC[pg] || []).forEach(function (j) {
-            if (!j || !READ[j.fn] || LIVE[j.fn]) return;
+            if (!j || !READ[j.fn] || LIVE[j.fn] || hasPeek(j.args || [])) return;
             var k = keyOf(j.fn, j.args);
             if (seen[k]) return;
             seen[k] = 1;
