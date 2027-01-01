@@ -3898,7 +3898,12 @@ async function onRequest(context) {
     const okP = String(args[0] || "") === String(context.env.WARM_SECRET || "__none__") || String(context.request.headers.get("x-hub-cron") || "") === String(context.env.CRON_SECRET || "x");
     if (!okP) return json({ ok: false, error: "No access." }, 200);
     const done = [];
-    const csP = ["", "Malad", "Navi Mumbai", "Pune", "Thane"];
+    /* build 316f: ek invocation me saare centres warm karne se subrequest limit toot jati thi
+       ("Too many subrequests by single Worker invocation") aur aakhri centre (Thane) fail hota
+       tha. Ab optional centre arg: diya ho to sirf wahi centre, warna ek-ek karke (cron ka
+       pattern) - caller jitne centres chahe alag-alag call me maange. */
+    const onlyP = String(args[1] || "").trim();
+    const csP = onlyP ? [onlyP] : ["", "Malad", "Navi Mumbai", "Pune", "Thane"];
     for (let pi = 0; pi < csP.length; pi++) {
       const wantP = csP[pi];
       try {
