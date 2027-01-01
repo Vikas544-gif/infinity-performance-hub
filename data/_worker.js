@@ -6213,8 +6213,19 @@ async function onRequest(context) {
     } catch (e) {}
     if (_pcV && _pcAge < 600) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge }) }, 200);
     try {
-      const raw = await prosPayloadFor(context.env, "");
-      const p = JSON.parse(raw);
+      let p = null;
+      try { p = JSON.parse(await prosPayloadFor(context.env, "")); } catch (e) { p = null; }
+      /* build 318b: the all-centres build is the expensive one and can fail on a cold colo.
+         The page's own prospect read (getProspectData) already has the cache, the stale copy
+         and the retries, so borrow its answer through our own /api/rpc before giving up. */
+      if (!p || !(p.sources || []).length) {
+        try {
+          const _u = new URL(context.request.url).origin + "/api/rpc";
+          const _r = await fetch(_u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fn: "getProspectData", args: [tok, {}] }) });
+          const _j = JSON.parse(await _r.text());
+          if (_j && _j.ok && _j.v && (_j.v.sources || []).length) p = _j.v;
+        } catch (e) {}
+      }
       const src = (p && p.sources) || [];
       const v = {
         allowed: true, canEdit: true,
