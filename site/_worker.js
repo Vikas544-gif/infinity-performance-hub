@@ -464,6 +464,33 @@ export default {
     if (url.pathname === "/api/rpc" || url.pathname.startsWith("/api/")) {
       return onRequest({ request, env, waitUntil: (p) => ctx.waitUntil(p) });
     }
+    /* build 313: CSP violations come back here instead of vanishing in the browser console.
+       A small ring (last 20) lives in the Cache API - no KV writes - and only the owner can
+       read it, with the warm secret. */
+    if (url.pathname === "/csp-report") {
+      const ringKey = new Request(new URL("/__csp/ring/v1", url.origin).toString());
+      if (request.method === "POST") {
+        try {
+          const body = (await request.text()).slice(0, 4000);
+          const cache = await caches.open("cspring");
+          const prev = await cache.match(ringKey);
+          let list = [];
+          if (prev) { try { list = JSON.parse(await prev.text()) || []; } catch (e) { list = []; } }
+          list.push({ t: new Date().toISOString(), b: body });
+          if (list.length > 20) list = list.slice(-20);
+          await cache.put(ringKey, new Response(JSON.stringify(list), { headers: { "cache-control": "max-age=86400" } }));
+        } catch (e) {}
+        return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*" } });
+      }
+      const sec = String(env.WARM_SECRET || "");
+      const key = url.searchParams.get("key") || "";
+      if (!sec || key !== sec) return new Response("no", { status: 403 });
+      try {
+        const cache = await caches.open("cspring");
+        const hit = await cache.match(ringKey);
+        return new Response(hit ? await hit.text() : "[]", { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      } catch (e) { return new Response("[]", { headers: { "content-type": "application/json" } }); }
+    }
     /* b215: the shell HTML was revalidated against origin on every load (~1.5 s TTFB from
        Mumbai). Keep it in a named edge cache for 60 s under a build-stamped key; a new
        deploy changes the key, so a stale shell never outlives a release. */
