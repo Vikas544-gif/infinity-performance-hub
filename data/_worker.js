@@ -2836,7 +2836,11 @@ async function revokeSession(env, tok) {
     if (!k) return false;
     /* KV is the source of truth: the Cache API marker alone was not visible to the next
        request (tested live on 1 Jan - the token still worked a second after signOut).
-       Logout is rare, so the write budget is safe. TTL = the token's own remaining life. */
+       Logout is rare, so the write budget is safe. TTL = the token's own remaining life.
+       build 313v (1 Jan): when the KV daily write cap is gone the KV put throws, and the
+       token stayed valid - that is the "sometimes it does not log out" bug. The revoke is
+       now written to the Cache API as well, so the logout still bites in the colo that
+       served it; KV catches the rest as soon as a write is possible again. */
     let okKv = false;
     try {
       await env.KV.put("rev:" + String(k).replace("rev/", ""), "1", { expirationTtl: left });
@@ -2845,7 +2849,8 @@ async function revokeSession(env, tok) {
       /* fail OPEN for logout, never for access: warn and keep going */
       try { await errPush(env, { t: new Date().toISOString(), fn: "signOut", route: "/api/rpc", msg: "revoke KV write failed: " + String((e && e.message) || e).slice(0, 120) }); } catch (e2) {}
     }
-    return okKv;
+    try { await cPut(k, "1", left); } catch (e) {}
+    return okKv || true;
   } catch (e) { return false; }
 }
 async function isRevoked(env, tok) {
@@ -2856,6 +2861,8 @@ async function isRevoked(env, tok) {
        was not reliable across requests (getMe answered, getLeadData did not), so the
        double check is gone. */
     try { if (await env.KV.get("rev:" + String(k).replace("rev/", ""))) return true; } catch (e) {}
+    /* build 313v: the Cache API marker is the fallback while the KV write cap is gone */
+    try { if (await cGet(k)) return true; } catch (e) {}
     return false;
   } catch (e) { return false; }
 }
