@@ -4228,8 +4228,8 @@ async function onRequest(context) {
           refreshed++;
         } catch (e) { failed++; }
       };
-      for (let i = 0; i < pick.length; i += 4) {
-        await Promise.all(pick.slice(i, i + 4).map(work));
+      for (let i = 0; i < pick.length; i += 3) {
+        await Promise.all(pick.slice(i, i + 3).map(work));
       }
       // Build 133: keep the native sheet reads warm as well - a cold visitor's first
       // calls then land on a fresh copy instead of a live Sheets read.
@@ -4252,15 +4252,44 @@ async function onRequest(context) {
           await kvPutSafe(context.env, "native3:dash", recD, { expirationTtl: SNAP_TTL_S });
         }]
       ];
+      /* build 314b (1 Jan, main): __warm did all nine dataset rebuilds in one invocation and
+         blew the CPU limit twice (1102). Now one dataset per invocation, rotating, with the
+         same 2-minute backoff and ms log as the prospect warm. The two extra Overview/Sales
+         reads were duplicates of warmList entries, so they are gone. */
+      const WARM_ROT_KEY = new Request("https://hub-warm.internal/rot2");
       const warmDone = [];
-      for (let wi = 0; wi < warmList.length; wi++) {
-        try { await warmList[wi][1](); warmDone.push(warmList[wi][0]); } catch (e) { warmDone.push(warmList[wi][0] + ":err"); }
-      }
-      // Build 128: the Overview also waits on the two lead reads. They keep their own
-      // TTL, so this only costs a sheet read when a copy has actually gone stale.
+      let wi = 0;
+      try { const r0 = await caches.default.match(WARM_ROT_KEY); if (r0) wi = (Number(await r0.text()) || 0) % warmList.length; } catch (e) {}
+      try { await caches.default.put(WARM_ROT_KEY, new Response(String((wi + 1) % warmList.length))); } catch (e) {}
+      const unitW = warmList[wi][0];
+      let offW = 0;
+      try { const o = await cGet("warmoff2/" + unitW); offW = o ? Number(o) || 0 : 0; } catch (e) {}
       let lovWarm = 0, salWarm = 0;
-      try { await nativeOverviewCached(context.env); lovWarm = 1; } catch (e) {}
-      try { await nativeSalesCached(context.env); salWarm = 1; } catch (e) {}
+      if (offW > Date.now()) {
+        warmDone.push(unitW + ":backoff(" + Math.round((offW - Date.now()) / 1000) + "s)");
+      } else {
+        const t0W = Date.now();
+        try {
+          await warmList[wi][1]();
+          warmDone.push(unitW);
+          try {
+            const cur = await cGet("warmlog/v1");
+            let arr = []; try { arr = JSON.parse(cur || "[]") || []; } catch (e) { arr = []; }
+            arr.unshift({ t: Date.now(), unit: "ds:" + unitW, ms: Date.now() - t0W, ok: 1 });
+            await cPut("warmlog/v1", JSON.stringify(arr.slice(0, 60)), 86400);
+          } catch (e) {}
+        } catch (e) {
+          const mW = String((e && e.message) || e);
+          if (/Too many subrequests|1102/i.test(mW)) { try { await cPut("warmoff2/" + unitW, String(Date.now() + 120000), 180); } catch (e2) {} }
+          warmDone.push(unitW + ":err:" + mW.slice(0, 60));
+          try {
+            const cur = await cGet("warmlog/v1");
+            let arr = []; try { arr = JSON.parse(cur || "[]") || []; } catch (e) { arr = []; }
+            arr.unshift({ t: Date.now(), unit: "ds:" + unitW, ms: Date.now() - t0W, ok: 0, err: mW.slice(0, 60) });
+            await cPut("warmlog/v1", JSON.stringify(arr.slice(0, 60)), 86400);
+          } catch (e) {}
+        }
+      }
       /* build 220: a GLOBAL warm marker. The Cache API is per data centre, so the only way to
          prove from anywhere that the cron is warming is a shared key. One write per 10 minutes
          (~144/day) stays well inside the KV write budget. */
