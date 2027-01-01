@@ -12,3 +12,9 @@
 
 /index.html
   Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300
+
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), microphone=(), camera=()

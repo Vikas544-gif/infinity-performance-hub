@@ -3442,6 +3442,108 @@ async function onRequest(context) {
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
 
+  /* build 282: KV backup + restore test (owner only).
+     Hub ka sab kuch KV me hai - props (settings + ACL v1), acl2:v1, lg:/lgs: (logins +
+     sessions), cred: (service account), tl:/sheet ids. Yahan tak koi backup nahi tha.
+     action "run"    : har live key ko bak:<YYYY-MM-DD>:<key> me copy karta hai aur 3 din se
+                       purane backup hata deta hai. Live keys ko chhua nahi jata.
+     action "verify" : aaj ke backup se 5 keys utha kar rst:<key> me likhta hai, wapas padh kar
+                       value compare karta hai, phir rst: hata deta hai. Live ko chhua nahi.
+     action "restore": bak:<date>: se live key par wapas likhta hai - sirf explicit keys list
+                       par, owner ke bulane par. Kabhi khud nahi chalta. */
+  if (fn === "kvBackup") {
+    try {
+      /* uid is not initialised this far up the dispatch, so the token is read here. */
+      const uidB = await readSession(context.env, tok);
+      if (!uidB) return json({ ok: false, error: "No access." }, 200);
+      const meB = await meFor2(context.env, uidB);
+      if (!meB || !meB.owner) return json({ ok: false, error: "No access." }, 200);
+      const aB = (args[1] && typeof args[1] === "object") ? args[1] : {};
+      const actB = String(aB.action || "run");
+      const dayB = String(aB.date || new Date().toISOString().slice(0, 10));
+      const skipB = function (k) { return k.indexOf("bak:") === 0 || k.indexOf("rst:") === 0; };
+      if (actB === "run") {
+        let cursor = null, copied = 0, bytes = 0, failed = 0;
+        do {
+          const l = await context.env.KV.list({ limit: 200, cursor: cursor || undefined });
+          for (const k of (l.keys || [])) {
+            if (skipB(k.name)) continue;
+            try {
+              const v = await context.env.KV.get(k.name);
+              if (v == null) continue;
+              await context.env.KV.put("bak:" + dayB + ":" + k.name, v);
+              copied++; bytes += v.length;
+            } catch (e) { failed++; }
+          }
+          cursor = l.list_complete ? null : l.cursor;
+        } while (cursor);
+        let purged = 0;
+        try {
+          const days = new Set();
+          let c2 = null;
+          do {
+            const l2 = await context.env.KV.list({ prefix: "bak:", limit: 200, cursor: c2 || undefined });
+            for (const k of (l2.keys || [])) { const d = k.name.split(":")[1] || ""; if (d && d !== dayB) days.add(d); }
+            c2 = l2.list_complete ? null : l2.cursor;
+          } while (c2);
+          const sorted = Array.from(days).sort();
+          const drop = sorted.slice(0, Math.max(0, sorted.length - 2));
+          for (const d of drop) {
+            let c3 = null;
+            do {
+              const l3 = await context.env.KV.list({ prefix: "bak:" + d + ":", limit: 200, cursor: c3 || undefined });
+              for (const k of (l3.keys || [])) { try { await context.env.KV.delete(k.name); purged++; } catch (e) {} }
+              c3 = l3.list_complete ? null : l3.cursor;
+            } while (c3);
+          }
+        } catch (e) {}
+        return json({ ok: true, v: { date: dayB, copied: copied, bytes: bytes, failed: failed, purged: purged } }, 200);
+      }
+      if (actB === "verify") {
+        const want = Array.isArray(aB.keys) && aB.keys.length ? aB.keys.slice(0, 8) : null;
+        let c4 = null; const picked = [];
+        const need = want ? want.length : 5;
+        do {
+          const l4 = await context.env.KV.list({ prefix: "bak:" + dayB + ":", limit: 200, cursor: c4 || undefined });
+          for (const k of (l4.keys || [])) {
+            const orig = k.name.slice(("bak:" + dayB + ":").length);
+            if (want && want.indexOf(orig) < 0) continue;
+            picked.push(k.name);
+            if (picked.length >= need) break;
+          }
+          c4 = l4.list_complete ? null : l4.cursor;
+        } while (c4 && picked.length < need);
+        const res = [];
+        for (const bk of picked.slice(0, need)) {
+          const orig = bk.slice(("bak:" + dayB + ":").length);
+          try {
+            const v1 = await context.env.KV.get(bk);
+            await context.env.KV.put("rst:" + orig, v1 == null ? "" : v1);
+            const v2 = await context.env.KV.get("rst:" + orig);
+            await context.env.KV.delete("rst:" + orig);
+            res.push({ key: orig, bytes: v1 ? v1.length : 0, match: v1 === v2 });
+          } catch (e) { res.push({ key: orig, match: false, error: String((e && e.message) || e) }); }
+        }
+        return json({ ok: true, v: { date: dayB, checked: res.length, allMatch: res.length > 0 && res.every(function (r) { return r.match === true; }), items: res } }, 200);
+      }
+      if (actB === "restore") {
+        const keys = Array.isArray(aB.keys) ? aB.keys : [];
+        if (!keys.length) return json({ ok: false, error: "restore ke liye keys list chahiye." }, 200);
+        const done = [];
+        for (const k of keys) {
+          try {
+            const v = await context.env.KV.get("bak:" + dayB + ":" + k);
+            if (v == null) { done.push({ key: k, restored: false, why: "backup me nahi hai" }); continue; }
+            await context.env.KV.put(String(k), v);
+            done.push({ key: k, restored: true, bytes: v.length });
+          } catch (e) { done.push({ key: k, restored: false, why: String((e && e.message) || e) }); }
+        }
+        return json({ ok: true, v: { date: dayB, done: done } }, 200);
+      }
+      return json({ ok: false, error: "action run | verify | restore" }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+
   // storage (owner only): KV key counts and bytes by prefix.
   if (fn === "storage") {
     try {
@@ -5191,7 +5293,10 @@ async function onRequest(context) {
   // dialog writes pageCentres; this is where those centres are actually enforced on the
   // server, not just hidden in the browser. Owner and anyone without an acl2 record are
   // untouched - centresForPage returns null for them.
-  const PAGE_FNS = { getProspectData: "prospect", getProspectAll: "prospect", getMccData: "malad_cc", getLeadData: "lead_report", getLeadOverview: "lead_report", getDashboardData: "overview", getSalesReportData: "sales_report", getSalesLedger: "sales_report", getLedgerAggregates: "sales_report", getLedgerAgentAggregates: "sales_report", getAgentFunnel: "agent_funnel" };
+  /* build 282: getTenureWise, getAttDcData and getLeadSales were in SCOPED_FNS but had no
+     page in PAGE_FNS, so a centre-restricted login could call them straight and read every
+     centre. Each one now carries the page whose centres it must obey. */
+  const PAGE_FNS = { getProspectData: "prospect", getProspectAll: "prospect", getMccData: "malad_cc", getLeadData: "lead_report", getLeadOverview: "lead_report", getLeadSales: "lead_report", getDashboardData: "overview", getAttDcData: "overview", getTenureWise: "tenure_wise", getSalesReportData: "sales_report", getSalesLedger: "sales_report", getLedgerAggregates: "sales_report", getLedgerAgentAggregates: "sales_report", getAgentFunnel: "agent_funnel" };
   if (uid && PAGE_FNS[fn]) {
     try {
       const allowed = await centresForPage(context.env, uid, PAGE_FNS[fn]);
@@ -6462,6 +6567,23 @@ async function aiAnswer(env, uid, q, lang) {
   return { ok: true, v: { intent: "sales", head: head, lines: out, source: aiSrcLine("sales", mo.label), period: mo.label, centre: wantC } };
 }
 
+/* build 282 (1 Jan): per-login rate limit. Nothing stopped one login from hammering
+   /api/rpc (a loop, or a stuck page), and every call can cost a Google Sheet read. This is
+   an in-memory sliding window per isolate: a token gets 240 calls a minute (a page load is
+   ~11 and the 5 s Prospect poll is 12), a caller with no session gets 60 a minute by IP.
+   Nothing is written to KV. */
+const RL_MAP = new Map();
+function rlHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+function rateLimit(key, limit, winMs) {
+  const now = Date.now();
+  const k = rlHash(key);
+  let e = RL_MAP.get(k);
+  if (!e || now - e.t > winMs) { e = { t: now, n: 0 }; RL_MAP.set(k, e); }
+  e.n++;
+  if (RL_MAP.size > 4000) { RL_MAP.clear(); }
+  return { ok: e.n <= limit, retryAfter: Math.max(1, Math.ceil((e.t + winMs - now) / 1000)) };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -6475,6 +6597,11 @@ export default {
         rpcTok = typeof aa[0] === "string" ? aa[0] : "";
         rpcRest = JSON.stringify(aa.slice(1));
       } catch (e) {}
+      /* build 282: one login cannot flood the worker. */
+      const _rl = rateLimit(rpcTok ? ("t:" + rpcTok) : ("ip:" + String(request.headers.get("cf-connecting-ip") || "anon")), rpcTok ? 240 : 60, 60000);
+      if (!_rl.ok) {
+        return new Response(JSON.stringify({ ok: false, error: "Bahut zyada requests ek minute me. Thoda ruk kar try karo.", rateLimited: true }), { status: 429, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store", "retry-after": String(_rl.retryAfter) }, cors()) });
+      }
       /* build 205: an uncaught throw here used to escape as a Cloudflare error page with no
          CORS headers, so the browser reported "Failed to fetch" and the page said "The server
          did not answer" - the real error was invisible. Now it comes back as JSON. */
