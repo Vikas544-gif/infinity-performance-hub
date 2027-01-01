@@ -6556,6 +6556,13 @@ async function aiAnswerV1(env, uid, q, lang) {
       rows.push({ centre: c, sales: sales, leads: leads, conv: pc });
       out.push(c + ": " + sales + " sale / " + aiFmt(leads) + " lead = " + (pc === null ? "-" : pc + "%"));
     }
+    if (sc.all && !wantC) {
+      let lAll = 0, sAll = 0;
+      Object.keys(cc).forEach(function (k) { const e = cc[k] || {}; lAll += (e.n || 0) + (e.r || 0); });
+      const cmAll = byCenter[mo.key] || {};
+      Object.keys(cmAll).forEach(function (k) { sAll += (cmAll[k] || 0); });
+      if (lAll && lAll !== totL) { totL = lAll; totS = sAll; }
+    }
     const head = wantC
       ? wantC + " ka conversion " + (aiPct2(totS, totL) === null ? "-" : aiPct2(totS, totL) + "%") + " (" + mo.label + ")"
       : "Conversion " + mo.label + ": " + (aiPct2(totS, totL) === null ? "-" : aiPct2(totS, totL) + "%") + " (sab centres)";
@@ -6860,6 +6867,14 @@ async function aiToolRun(env, sc, name, a, uid) {
       leads += L; sales += S2;
       if (centres.length > 1) lines.push(c + ": " + S2 + " sale / " + aiFmt(L) + " lead");
     }
+    /* build 316b: page ka total saare centres ka hota hai (Nariman Point bhi), warna
+       conversion 2.64% aa raha tha jab page 2.63% dikhata hai. */
+    if (sc.all && !wantC) {
+      let lAll = 0, sAll = 0;
+      Object.keys(cc).forEach(function (k) { const e = cc[k] || {}; lAll += (e.n || 0) + (e.r || 0); });
+      Object.keys(cm2).forEach(function (k) { sAll += (cm2[k] || 0); });
+      if (lAll && lAll !== leads) { leads = lAll; sales = sAll; }
+    }
     if (name === "getLeads") return aiAnswerObj((wantC ? wantC + ": " : mo.label + ": ") + aiFmt(leads) + " lead", lines, "Lead Report sheet (" + mo.label + ")", mo.label, wantC);
     const pc = aiPct2(sales, leads);
     return aiAnswerObj((wantC ? wantC + " ka conversion " : "Conversion " + mo.label + ": ") + (pc === null ? "-" : pc + "%"), lines.concat([sales + " sale / " + aiFmt(leads) + " lead"]), "Sales Report tab + Lead Report sheet (" + mo.label + ")", mo.label, wantC);
@@ -6978,6 +6993,11 @@ async function aiAnswer(env, uid, q, lang) {
     return { ok: true, v: { intent: "nodata", head: "Ye data Hub me nahi hai.", lines: ["Hub ke sheets me profit / revenue / rupee ka koi column nahi hai.", "Jo data hai: sale count, leads, conversion %, prospect committed/paid, DC, target, agent-wise sale.", "Aise pooch sakte hain: \"December me Thane ka sale kitna?\" ya \"Is mahine ka conversion?\""], source: "", period: "", path: "guard", llm: { key: false, plan: false } } };
   }
 
+  /* build 316b: Estimate & Gaps ka gap report files se banta hai - us sawal par number nahi,
+     chahe LLM koi bhi tool chune. Guard plan se pehle. */
+  if (/estimate|estimat|e ?& ?g\b|e and g/.test(_sq)) {
+    return { ok: true, v: { intent: "estimate", head: "Estimate & Gaps ka gap report files se banta hai - is mahine ki files Hub me nahi hain, is liye wo number main nahi deta.", lines: ["Files aane par page khud gap dikha dega.", "Bina guess ke jo bataya ja sakta hai: sale, conversion, prospect committed/paid, DC."], source: "", period: "", path: "guard", llm: { key: false, plan: false } } };
+  }
   let sc = null;
   try { sc = await aiAllowedCentres(env, uid); } catch (e) { sc = null; }
   if (!sc) return { ok: false, error: "No access." };
