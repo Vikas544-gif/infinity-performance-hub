@@ -5937,10 +5937,11 @@ async function onRequest(context) {
       /* build 313j/k: the shared lead cache (natlead/v3, kept warm by __warm) already carries
          the month, so this no longer rebuilds the 16k-row payload; the small answer itself is
          cached 5 min, which keeps the first caller off the build as well. */
-      const cfgHit = await cGet("leadcfg/v1");
+      const cfgHit = await cGet("leadcfg/v2");
       if (cfgHit) { try { return json({ ok: true, v: JSON.parse(cfgHit) }, 200); } catch (e) {} }
       const natC = await nativeLeadCached(context.env);
-      const moC = (natC && natC.month) ? String(natC.month) : "";
+      let moC = (natC && natC.month) ? String(natC.month) : "";
+      if (!moC) { try { const fullM = await nativeLeadPayload(context.env); moC = fullM && fullM.month ? String(fullM.month) : ""; } catch (e) {} }
       const atC = (natC && natC.srcAt) || new Date().toISOString();
       const cfgV = {
         allowed: true, canEdit: true,
@@ -5948,7 +5949,7 @@ async function onRequest(context) {
         cfg: { chat360: "Chat360", apptAgents: null },
         readAt: atC, srcAt: atC, stale: false, native: 1
       };
-      try { await cPut("leadcfg/v1", JSON.stringify(cfgV), 300); } catch (e) {}
+      try { await cPut("leadcfg/v2", JSON.stringify(cfgV), 300); } catch (e) {}
       return json({ ok: true, v: cfgV }, 200);
     } catch (e) {}
   }
