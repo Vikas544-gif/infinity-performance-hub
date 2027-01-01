@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><link rel="preload" as="script" href="/app-core-b256.js?v=312g"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
+<head><link rel="preload" as="script" href="/app-core-b256.js?v=312i"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
 <script>/* google.script.run adapter -> POST /api/rpc */
 (function(){
 var m=location.hash.match(/[#&]t=([^&]+)/);if(m){window.TICKET=m[1];history.replaceState(null,"",location.pathname)}
@@ -281,7 +281,7 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
 </section>
 </div>
 </main>
-<script src="/app-core-b256.js?v=312g"></script>
+<script src="/app-core-b256.js?v=312i"></script>
 <style>#acp table{table-layout:fixed;width:100%}#acp th:nth-child(1),#acp td:nth-child(1){width:24%}#acp th:nth-child(2),#acp td:nth-child(2){width:14%}#acp th:nth-child(4),#acp td:nth-child(4){width:9%}#acp th:nth-child(5),#acp td:nth-child(5){width:12%}#acp td,#acp th{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left!important;position:static}#acp td:nth-child(5) button{display:block;margin:0 0 4px 0;width:100%}</style>
 <style>
 /* ===== Access Control — premium panel (31 Dec) ===== */
@@ -1077,11 +1077,22 @@ function sApply(){if(!root)return;[].forEach.call(root.querySelectorAll("table")
 if(root&&!root._srt){root._srt=1;root.addEventListener("click",function(e){var c=e.target.closest&&e.target.closest("th.srt");if(!c)return;var tb=c.closest("table"),k=tb.getAttribute("data-sk"),i=c.cellIndex,S=SRT[k];SRT[k]=(S&&S.c===i)?{c:i,d:-S.d}:{c:i,d:(i===0||/^(tl|agent|centre|name|team|date|source|utm)/i.test(c.textContent.trim()))?1:-1};sApply()})}
 function liteLead(mon){var my=st.liteSeq=(st.liteSeq||0)+1,dd=null,ss=null,fin=function(){if(my!==st.liteSeq||st.data||!dd||!ss)return;var cs=(dd.centres||[]).slice();cs.sort(function(a,b){var i=ORDER.indexOf(a),j=ORDER.indexOf(b);return (i<0?9:i)-(j<0?9:j)||(a<b?-1:1)});var T={n:0,r:0,s:0},rows=cs.map(function(c){var a=(dd.n||{})[c]||0,b=(dd.r||{})[c]||0,sl=(ss.sales||{})[c]||0;T.n+=a;T.r+=b;T.s+=sl;return "<tr><td class=\"l\">"+esc(c)+"</td><td>"+N(a)+"</td><td>"+N(b)+"</td><td>"+N(a+b)+"</td><td>"+N(sl)+"</td><td>"+PC(sl,a+b,3,2)+"</td></tr>"}).join("");root.innerHTML="<div class=\"ph\"><h2>\uD83D\uDCCA Lead Report</h2></div><div class=\"cd\"><table data-nogt=\"1\"><thead><tr><th class=\"l\">Centre</th><th>New Lead</th><th>Repeat Lead</th><th>Total Lead</th><th>Sales</th><th>Conv %</th></tr></thead><tbody>"+rows+"<tr class=\"tot\"><td class=\"l\">Total</td><td>"+N(T.n)+"</td><td>"+N(T.r)+"</td><td>"+N(T.n+T.r)+"</td><td>"+N(T.s)+"</td><td>"+PC(T.s,T.n+T.r,3,2)+"</td></tr></tbody></table><p class=\"note\">Loading the full report...</p></div>"};gsr.withSuccessHandler(function(d){dd=d;fin()}).withFailureHandler(function(){}).getLeadOverview({month:mon});gsr.withSuccessHandler(function(d){ss=d;fin()}).withFailureHandler(function(){}).getLeadSales({month:mon})}
  function draw(openId){DRP="r";st.drl=[];var d=st.data;if(!d){root.innerHTML='<div class="cd">'+(st.err?'<b style="color:#c0392b">'+esc(st.err)+'</b>':'Loading...')+'</div>';return}
- var D=d.dict,cn=["All centres"].concat(d.cNames),mo=(d.months||[]).map(function(m){return '<option value="'+m+'"'+(m===d.month?' selected':'')+'>'+(function(m){var N=["January","February","March","April","May","June","July","August","September","October","November","December"];return /^\d{4}-\d{2}$/.test(m)?N[+m.slice(5)-1]+" "+m.slice(0,4):m})(m)+'</option>'}).join("");
+ var D=d.dict,cn=["All centres"].concat(d.cNames);
+ /* build 312h (1 Jan 08:55): getLeadData ka months[] khaali aa raha hai (lead settings row upstream me nahi hai),
+    isliye Lead Report ka Month dropdown khaali dikhta tha. Months ab Jan 2021 se latest data month tak khud bante hain -
+    E&G ke 312f wale fix jaisa hi. Month chunne par bhi wahi purana getLeadData({month}) chalta hai. */
+ var _ms=(d.months||[]).slice();
+ if(!_ms.length){var _end=/^\d{4}-\d{2}$/.test(String(d.month||""))?d.month:"2026-12";var _y=+_end.slice(0,4),_m=+_end.slice(5,7);
+  while(_y>2020||(_y===2020&&_m>=1)){_ms.unshift(_y+"-"+("0"+_m).slice(-2));_m--;if(_m<1){_m=12;_y--}}}
+ var mo=_ms.map(function(m){return '<option value="'+m+'"'+(m===d.month?' selected':'')+'>'+(function(m){var N=["January","February","March","April","May","June","July","August","September","October","November","December"];return /^\d{4}-\d{2}$/.test(m)?N[+m.slice(5)-1]+" "+m.slice(0,4):m})(m)+'</option>'}).join("");
  var body=[viewCentre,viewTeam,viewBots,viewAppt,viewDay,viewExtra,viewUtm,viewAgentLR][st.tab]();
  var rd=d.readAt?new Date(d.readAt).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";
  root.innerHTML='<div class="ph"><h2>📊 Lead Report</h2><div class="f">Month<select id="lm">'+mo+'</select></div><div class="f">Centre <span style="font-weight:400;font-size:.72rem;opacity:.75">(Team wise, Bots, Appointments, Extras)</span><select id="lc">'+cn.map(function(c,i){return '<option value="'+(i?esc(c):"")+'"'+((i?c:"")===st.centre?' selected':'')+'>'+esc(c)+'</option>'}).join("")+'</select></div>'+'<div class="f">Date range<div id="lrdr"></div></div>'+msHtml("lms1","Agent name",d.agList,D.a,st.ag)+msHtml("lms2","UTM source",d.srcList,D.s,st.src)+'<button class="btn alt" id="lrf">Refresh</button></div>'
- +(st.err?'<div class="cd" style="border-color:#c0392b"><b style="color:#c0392b">'+esc(st.err)+'</b> Showing the last data that loaded.</div>':'')
+ +(function(){/* build 312i (1 Jan 09:00): month chunne par agar us month ka sheet linked nahi hai to neeche doosre month ke numbers dikhte the
+   aur koi batata nahi tha (note sirf 4.5s baad ek baar dikhta tha, jab tak data na aata). Ab draw() har render par yahi app ka apna
+   message dikhata hai. Naya text nahi - wahi purana "not linked yet" message. */
+   function _lbl(m){var N=["January","February","March","April","May","June","July","August","September","October","November","December"];return /^\d{4}-\d{2}$/.test(String(m||""))?N[+m.slice(5,7)-1]+" "+m.slice(0,4):String(m||"")}
+   if(st.month&&d.month&&st.month!==d.month)return '<div class="cd" style="border-color:#f59e0b;background:#fffbeb"><b>The lead sheet for '+esc(_lbl(st.month))+' is not linked yet.</b> The numbers below are for '+esc(_lbl(d.month))+' - the latest linked month. Ask the owner to link '+esc(_lbl(st.month))+' in the Lead Report settings.</div>';return ''})()
  +((d.warn&&d.warn.length)?'<div class="cd" style="border-color:#f97316"><b>Check the sheet:</b> '+esc(d.warn.join("; "))+'</div>':'')
  +'<p class="note">'+(Object.keys(window.__STALE||{}).length?'<b style="color:#b91c1c">STALE, NOT LIVE.</b> Google Sheets could not be refreshed. Last read from the lead sheet at ':'Sheet read at ')+rd+'. Updates every 3 minutes while this page is open.'+(st.centre?' Centre filter: '+esc(st.centre)+' (applies to Team wise, Bots, Appointments, Extras).':'')+(st.dr?' Date range applies to all views; Sales and Conv% are hidden while it is on.':'')+'</p><div class="sub">'+TABS.slice(0,7).map(function(t,i){return '<button data-t="'+i+'" class="'+(i===st.tab||(i===0&&st.tab===7)?'on':'')+'">'+t+'</button>'}).join("")+'</div>'+body+(st.tab===0?viewSet():'');
  $("lm").onchange=function(){var __want=this.value;st.month=__want;st.data=null;draw();liteLead(this.value);load(true);setTimeout(function(){try{
