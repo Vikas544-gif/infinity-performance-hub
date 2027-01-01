@@ -4729,19 +4729,39 @@ var BUILD="139";
    });
    return s;
   }
+  /* build 313c: the table was one innerHTML with every row - a single ~730 ms long task on
+     a phone. Same markup, same order, but the first 40 rows paint at once and the rest are
+     appended in chunks, so the page is usable immediately and the numbers are identical. */
+  var RH=[],unRow='';
   rows.forEach(function(r){
    var tg=r.tl?'TL':(r.tag||'');
-   h+='<tr data-ag="'+esc(r.k)+'"><td style="position:sticky;left:0;background:var(--card)">'+esc(r.name)
+   RH.push('<tr data-ag="'+esc(r.k)+'"><td style="position:sticky;left:0;background:var(--card)">'+esc(r.name)
     +(tg?' <span style="background:#e0e7ff;color:#3730a3;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700">'+tg+'</span>':'')+'</td>'
-    +cells(r)+'<td><b>'+r.tot+'</b></td><td>'+r.l3.toFixed(2)+'</td><td>'+r.l6.toFixed(2)+'</td><td>'+r.since.toFixed(2)+'</td></tr>';
+    +cells(r)+'<td><b>'+r.tot+'</b></td><td>'+r.l3.toFixed(2)+'</td><td>'+r.l6.toFixed(2)+'</td><td>'+r.since.toFixed(2)+'</td></tr>');
   });
   if(un.n){
    var ur={o:un.o,tot:un.tot};finish(ur);
-   h+='<tr data-ag="unmapped"><td style="position:sticky;left:0;background:var(--card);color:#b45309;font-weight:600">Unmapped (naam kisi list me nahi) · '+un.n+'</td>'
+   unRow='<tr data-ag="unmapped"><td style="position:sticky;left:0;background:var(--card);color:#b45309;font-weight:600">Unmapped (naam kisi list me nahi) · '+un.n+'</td>'
     +cells(ur,'background:#fffbeb;color:#b45309;font-weight:600')+'<td><b>'+ur.tot+'</b></td><td>'+ur.l3.toFixed(2)+'</td><td>'+ur.l6.toFixed(2)+'</td><td>'+ur.since.toFixed(2)+'</td></tr>';
   }
-  h+='</tbody></table></div><p class="note">Source: Sales Report ledger. Cell = us agent ki us month ki sale; tenure tab ki row na ho to roster naam-match se lagti hai. N/A = us month koi data nahi; 0 = row hai par sale zero (laal). AVG SINCE DOJ = pehle data wale month se Dec-2026 tak ka average (roster me joining date nahi hai). TL tag wale naam team leaders hain - unki sale totals me hai par headcount me nahi; QA tag Neha Pillay (ab QA, pehle agent) ki purani agent sale hai.</p></div>';
-  host.insertAdjacentHTML('afterbegin',h);
+  var tail='</tbody></table></div><p class="note">Source: Sales Report ledger. Cell = us agent ki us month ki sale; tenure tab ki row na ho to roster naam-match se lagti hai. N/A = us month koi data nahi; 0 = row hai par sale zero (laal). AVG SINCE DOJ = pehle data wale month se Dec-2026 tak ka average (roster me joining date nahi hai). TL tag wale naam team leaders hain - unki sale totals me hai par headcount me nahi; QA tag Neha Pillay (ab QA, pehle agent) ki purani agent sale hai.</p></div>';
+  var FIRST=40,CHUNK=150,CLOSE='</tbody></table></div>';
+  var cut=tail.indexOf(CLOSE);
+  var note=cut>=0?tail.slice(cut+CLOSE.length):'';
+  host.insertAdjacentHTML('afterbegin',h+RH.slice(0,FIRST).join('')+CLOSE+note);
+  var tb=document.querySelector('#agwm tbody');
+  if(tb){
+   if(RH.length>FIRST){
+    var _i=FIRST;
+    var _more=function(){
+     if(_i>=RH.length){if(unRow)tb.insertAdjacentHTML('beforeend',unRow);return}
+     var part=RH.slice(_i,_i+CHUNK).join('');_i+=CHUNK;
+     tb.insertAdjacentHTML('beforeend',part);
+     setTimeout(_more,0);
+    };
+    setTimeout(_more,0);
+   }else if(unRow){tb.insertAdjacentHTML('beforeend',unRow)}
+  }
   var q=document.getElementById('agwq');
   if(q)q.oninput=function(){var v=String(this.value||'').toLowerCase();document.querySelectorAll('#agwm tbody tr').forEach(function(tr){tr.style.display=(tr.getAttribute('data-ag')||'').indexOf(v)>=0?'':'none'})};
  }
