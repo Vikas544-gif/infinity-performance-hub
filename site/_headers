@@ -24,3 +24,6 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: geolocation=(), microphone=(), camera=()
+
+/*
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://infinity-performance-hub-data.pages.dev; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; report-uri /csp-report
