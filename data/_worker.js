@@ -7503,6 +7503,15 @@ export default {
       const pcKey = (PC_FNS[rpcFn] && rpcRest && rpcRest.indexOf("__peek") < 0)
         ? ("pc:" + RS_BUILD + ":" + rpcFn + ":" + rsHash(rpcRest) + ":" + rsHash("t" + rpcTok).slice(0, 12)) : "";
       if (pcKey) {
+        /* build 313z: a payload-cache hit used to skip the session check entirely, so a
+           signed-out token kept reading getLeadData / getSalesLedger. With the flag on the
+           session (and its revoke state) is checked before the cached body goes out. */
+        if (REV_V2) {
+          try {
+            const sidPc = await readSession(env, rpcTok);
+            if (!sidPc) return new Response(JSON.stringify({ ok: false, error: "No access." }), { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
+          } catch (e) {}
+        }
         const hitPc = await pcGet(pcKey);
         if (hitPc) resp = new Response(hitPc, { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
       }
