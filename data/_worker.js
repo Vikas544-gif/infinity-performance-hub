@@ -5254,6 +5254,33 @@ async function onRequest(context) {
       return json({ ok: true, v: { started: true, at: new Date().toISOString() } }, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
+
+  /* ===== build 313 (1 Jan 2027): Ask AI - the Hub's own assistant =====
+     Server-side scope: the session decides the centres, never the question. */
+  if (fn === "aiAsk") {
+    try {
+      const uidA = await identity(context.env, tok);
+      if (!uidA) return json({ ok: false, error: "No access." }, 200);
+      const aA = (args[1] && typeof args[1] === "object") ? args[1] : {};
+      const qA = String(aA.q || "").slice(0, 300);
+      if (!qA) return json({ ok: false, error: "Sawal khali hai." }, 200);
+      const rA = await aiAnswer(context.env, uidA, qA, String(aA.lang || "hi"));
+      const rec = { t: new Date().toISOString(), by: uidA, q: qA, intent: (rA && rA.v && rA.v.intent) || "error", ok: !!(rA && rA.ok), head: (rA && rA.v && rA.v.head) || (rA && rA.error) || "" };
+      try { waitUntil(aiLogPush(context.env, rec)); } catch (e) { try { await aiLogPush(context.env, rec); } catch (e2) {} }
+      return json(rA, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+  if (fn === "aiLogs") {
+    try {
+      const uidL = await identity(context.env, tok);
+      const meL = uidL ? await meFor2(context.env, uidL) : null;
+      if (!meL || !meL.owner) return json({ ok: false, error: "Only the owner can see the AI log." }, 200);
+      let arr = [];
+      try { const cur = await context.env.KV.get("ailog:recent"); if (cur) arr = JSON.parse(cur) || []; } catch (e) {}
+      return json({ ok: true, v: { rows: arr } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+
   /* build 208: the sheet cache panel - when the data was read, and an owner-only refresh */
   if (fn === "cacheInfo") {
     try {
@@ -6225,6 +6252,214 @@ async function pcPut(key, text) {
       headers: { "content-type": "application/json", "cache-control": "max-age=" + Math.round(RS_TTL_MS / 1000) }
     }));
   } catch (e) {}
+}
+
+/* ===== build 313 (1 Jan 2027): "Ask AI" - the Hub's own assistant =====
+   Deterministic engine: every answer comes from one named source and repeats the
+   number that page already shows. No model, no guessing. Scope is decided here on
+   the server (session -> centres), never from the question text. */
+const AI_MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const AI_MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const AI_ALL_CENTRES = ["Thane", "Malad", "Pune", "Navi Mumbai"];
+
+function aiIst() { return new Date(Date.now() + 19800000); }
+function aiFmt(n) {
+  const x = Number(n);
+  if (!isFinite(x)) return "-";
+  return x.toLocaleString("en-IN");
+}
+function aiPct(a, b) { return b ? Math.round(1000 * a / b) / 10 : null; }
+function aiMonthKey(y, m) { return AI_MON3[m] + " " + y; }
+
+function aiParseMonth(q) {
+  const s = String(q || "").toLowerCase();
+  const now = aiIst();
+  let y = now.getUTCFullYear(), m = now.getUTCMonth();
+  const ym = s.match(/\b(20\d\d)\b/);
+  const names = [["jan", 0], ["feb", 1], ["mar", 2], ["apr", 3], ["may", 4], ["jun", 5], ["jul", 6], ["aug", 7], ["sep", 8], ["oct", 9], ["nov", 10], ["dec", 11]];
+  let hit = -1;
+  for (let i = 0; i < names.length; i++) { if (new RegExp("\\b" + names[i][0]).test(s)) { hit = names[i][1]; break; } }
+  if (/pichl|pichle|last month|previous month/.test(s)) { m = m - 1; if (m < 0) { m = 11; y = y - 1; } }
+  else if (hit >= 0) {
+    if (ym) y = Number(ym[1]);
+    else if (hit > m) y = y - 1;
+    m = hit;
+  }
+  return { key: aiMonthKey(y, m), label: AI_MON[m] + " " + y, ym: y + "-" + (m < 9 ? "0" + (m + 1) : String(m + 1)), m: m, y: y };
+}
+function aiParseCentre(q) {
+  const s = String(q || "").toLowerCase();
+  if (/navi|airoli|vashi/.test(s)) return "Navi Mumbai";
+  if (/thane/.test(s)) return "Thane";
+  if (/malad/.test(s)) return "Malad";
+  if (/pune/.test(s)) return "Pune";
+  return "";
+}
+async function aiAllowedCentres(env, uid) {
+  const me = await meFor2(env, uid);
+  if (!me) return null;
+  if (me.owner) return { me: me, centres: AI_ALL_CENTRES.slice(), all: true };
+  let list = null;
+  try { list = await centresForPage(env, uid, "overview"); } catch (e) { list = null; }
+  if (!Array.isArray(list)) {
+    if (Array.isArray(me.centres)) list = me.centres.slice();
+    else if (me.centres === "all") list = AI_ALL_CENTRES.slice();
+    else list = [];
+  }
+  return { me: me, centres: list, all: false };
+}
+async function aiSalesV(env) {
+  const t = await nativeLedgerAgg(env, false);
+  const j = JSON.parse(t);
+  return (j && j.v) || {};
+}
+async function aiLogPush(env, rec) {
+  try {
+    const k = "ailog:recent";
+    let arr = [];
+    try { const cur = await env.KV.get(k); if (cur) arr = JSON.parse(cur) || []; } catch (e) { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+    arr.unshift(rec);
+    if (arr.length > 250) arr = arr.slice(0, 250);
+    await env.KV.put(k, JSON.stringify(arr));
+  } catch (e) {}
+}
+function aiSrcLine(intent, monthLabel) {
+  if (intent === "conversion") return "Source: Sales Report tab (sale date) + Lead Report sheet (" + monthLabel + ")";
+  if (intent === "gap") return "Source: Prospect sheet (Committed / Paid) + Sales Report tab";
+  if (intent === "agents") return "Source: Sales Report tab, agent column (" + monthLabel + ")";
+  if (intent === "day") return "Source: Sales Report tab, sale date";
+  return "Source: Sales Report tab (sale date, " + monthLabel + ")";
+}
+async function aiAnswer(env, uid, q, lang) {
+  const sc = await aiAllowedCentres(env, uid);
+  if (!sc) return { ok: false, error: "No access." };
+  if (!sc.centres.length) return { ok: false, error: "Is login ke paas koi centre assign nahi hai. Owner se Access Control me centre set karwao.", noAccess: true };
+  const allowed = sc.centres;
+  const Q = String(q || "").trim();
+  const s = Q.toLowerCase();
+  const mo = aiParseMonth(Q);
+  const wantC = aiParseCentre(Q);
+  const inScope = function (c) { return allowed.indexOf(c) >= 0; };
+
+  if (wantC && !inScope(wantC)) {
+    return { ok: true, v: { intent: "denied", head: "Aapke paas " + wantC + " ka access nahi hai.", lines: ["Aapke centres: " + allowed.join(", ") + "."], source: "Access Control", period: "" } };
+  }
+  const centres = wantC ? [wantC] : allowed.slice();
+  const isConv = /conv|conversion|percent|%/.test(s);
+  const isGap = /prospect|committed|gap|target/.test(s);
+  const isTop = /top|best|sabse (acha|achha|best)|highest/.test(s);
+  const isLow = /peeche|piche|behind|zero|lowest|worst|kam sale|weak|sabse kam/.test(s);
+  const isDay = /kal|yesterday|aaj|today|din|day/.test(s);
+
+  const led = await aiSalesV(env);
+  const byCenter = led.byCenter || {}, byMonth = led.byMonth || {}, byAgent = led.byAgent || {};
+  const monthTotal = byMonth[mo.key];
+
+  if (isConv) {
+    let nat = null;
+    try { nat = await nativeLeadCached(env); } catch (e) { nat = null; }
+    const cc = (nat && nat.cc) || {};
+    const leadMonth = nat && nat.month ? nat.month : "";
+    if (!leadMonth || leadMonth !== mo.ym) {
+      const lm = leadMonth ? (AI_MON[Number(leadMonth.slice(5, 7)) - 1] + " " + leadMonth.slice(0, 4)) : "";
+      return { ok: true, v: { intent: "conversion", head: "Data nahi hai: " + mo.label + " ka lead data Hub me nahi hai.", lines: [lm ? "Lead Report sheet is waqt " + lm + " ka hai." : "Lead Report sheet load nahi hui.", mo.label + " me sale: " + aiFmt(monthTotal || 0) + "."], source: "Lead Report sheet", period: mo.label } };
+    }
+    const rows = [], out = [];
+    let totS = 0, totL = 0;
+    for (let i = 0; i < centres.length; i++) {
+      const c = centres[i];
+      const e = cc[c] || {};
+      const leads = (e.n || 0) + (e.r || 0);
+      const sales = (byCenter[mo.key] || {})[c] || 0;
+      totS += sales; totL += leads;
+      const pc = aiPct(sales, leads);
+      rows.push({ centre: c, sales: sales, leads: leads, conv: pc });
+      out.push(c + ": " + sales + " sale / " + aiFmt(leads) + " lead = " + (pc === null ? "-" : pc + "%"));
+    }
+    const head = wantC
+      ? wantC + " ka conversion " + (aiPct(totS, totL) === null ? "-" : aiPct(totS, totL) + "%") + " (" + mo.label + ")"
+      : "Conversion " + mo.label + ": " + (aiPct(totS, totL) === null ? "-" : aiPct(totS, totL) + "%") + " (sab centres)";
+    return { ok: true, v: { intent: "conversion", head: head, lines: out, nums: rows, source: aiSrcLine("conversion", mo.label), period: mo.label, centre: wantC } };
+  }
+
+  if (isGap) {
+    const want = wantC ? [wantC] : centres;
+    const out = [], nums = [];
+    let totCom = 0, totPaid = 0, totSale = 0;
+    for (let i = 0; i < want.length; i++) {
+      const c = want[i];
+      let t = null;
+      try { const r = await nativeAgentFunnelPros(env, { centre: c }); t = r && r.totals ? r.totals : null; } catch (e) { t = null; }
+      const sale = (byCenter[mo.key] || {})[c] || 0;
+      if (!t) { out.push(c + ": prospect sheet se data nahi aaya."); continue; }
+      totCom += t.com || 0; totPaid += t.mtd || 0; totSale += sale;
+      nums.push({ centre: c, committed: t.com || 0, paid: t.mtd || 0, sales: sale });
+      out.push(c + ": committed " + aiFmt(t.com || 0) + ", paid " + aiFmt(t.mtd || 0) + ", sale " + aiFmt(sale) + " (gap " + aiFmt(sale - (t.mtd || 0)) + ")");
+    }
+    if (!nums.length) return { ok: true, v: { intent: "gap", head: "Data nahi hai: prospect sheet se number nahi aaya.", lines: out, source: "Prospect sheet", period: "" } };
+    const head = (wantC ? wantC : "Sab centres") + ": committed " + aiFmt(totCom) + " vs paid " + aiFmt(totPaid) + ", sale " + aiFmt(totSale);
+    out.push("Gap " + aiFmt(totPaid - totSale) + " paid vs sale (prospect paid > sale ho to payment date ka farq hota hai).");
+    return { ok: true, v: { intent: "gap", head: head, lines: out, nums: nums, source: aiSrcLine("gap", mo.label), period: mo.label, centre: wantC } };
+  }
+
+  if (isTop || isLow) {
+    if (sc.me && sc.me.tl) return { ok: true, v: { intent: "agents", head: "TL login: agent ke naam yahan nahi dikhte.", lines: ["Centre level numbers pooch sakte hain, jaise: 'December me Thane ka sale kitna?'"], source: "Access Control", period: mo.label } };
+    const ag = byAgent[mo.key] || {};
+    const names = Object.keys(ag);
+    if (!names.length) return { ok: true, v: { intent: "agents", head: "Data nahi hai: " + mo.label + " ka agent-wise sale nahi mila.", lines: [], source: aiSrcLine("agents", mo.label), period: mo.label } };
+    const scopeNames = names.filter(function (n) { return true; });
+    const sorted = scopeNames.slice().sort(function (a, b) { return (ag[b] || 0) - (ag[a] || 0); });
+    const pick = isTop ? sorted.slice(0, 3) : sorted.slice(-3).reverse();
+    const out = pick.map(function (n, i) { return (i + 1) + ". " + n + " - " + aiFmt(ag[n]) + " sale"; });
+    const head = isTop ? "Top 3 (" + mo.label + ")" : "Sabse kam sale (" + mo.label + ")";
+    out.push(isTop ? "Total " + aiFmt(names.length) + " agents ke naam par sale hai." : "Sirf un agents me se jin par kam se kam 1 sale hai; zero wale is list me nahi.");
+    return { ok: true, v: { intent: "agents", head: head, lines: out, source: aiSrcLine("agents", mo.label), period: mo.label, centre: wantC } };
+  }
+
+  if (isDay) {
+    let when = null;
+    if (/aaj|today/.test(s)) when = aiIst();
+    else if (/kal|yesterday/.test(s)) { when = aiIst(); when.setUTCDate(when.getUTCDate() - 1); }
+    if (when) {
+      const dkey = when.getUTCDate() + "-" + AI_MON3[when.getUTCMonth()] + "-" + when.getUTCFullYear();
+      let rows = [];
+      try { rows = await ledgerRows(env, false); } catch (e) { rows = []; }
+      const per = {};
+      let tot = 0;
+      for (let i = 0; i < rows.length; i++) {
+        const p = String(rows[i] || "").split("|");
+        if (p[0] !== dkey) continue;
+        const off = p[10] === "Airoli" ? "Navi Mumbai" : p[10];
+        if (!off) continue;
+        per[off] = (per[off] || 0) + 1;
+        tot++;
+      }
+      const dayLabel = when.getUTCDate() + " " + AI_MON[when.getUTCMonth()] + " " + when.getUTCFullYear();
+      if (!rows.length) return { ok: true, v: { intent: "day", head: "Data nahi hai: sale ledger read nahi hua.", lines: [], source: "Sales Report tab", period: dayLabel } };
+      const out = [];
+      let shown = 0;
+      for (let i = 0; i < centres.length; i++) { const c = centres[i]; const n = per[c] || 0; shown += n; out.push(c + ": " + aiFmt(n) + " sale"); }
+      const head = dayLabel + ": " + aiFmt(wantC ? (per[wantC] || 0) : shown) + " sale" + (tot === 0 ? " (koi sale nahi)" : "");
+      return { ok: true, v: { intent: "day", head: head, lines: out, source: aiSrcLine("day", dayLabel), period: dayLabel, centre: wantC } };
+    }
+  }
+
+  /* default: sales for the month */
+  if (monthTotal === undefined || monthTotal === null) {
+    const keys = Object.keys(byMonth);
+    const lastKey = keys.length ? keys[keys.length - 1] : "";
+    return { ok: true, v: { intent: "sales", head: "Data nahi hai: " + mo.label + " ki koi sale row nahi mili.", lines: [lastKey ? "Sabse naya data: " + lastKey + " (" + aiFmt(byMonth[lastKey]) + " sale)." : "Sales Report tab khali hai."], source: aiSrcLine("sales", mo.label), period: mo.label } };
+  }
+  const cm = byCenter[mo.key] || {};
+  const out = [];
+  let shownTotal = 0;
+  for (let i = 0; i < centres.length; i++) { const c = centres[i]; const n = cm[c] || 0; shownTotal += n; out.push(c + ": " + aiFmt(n) + " sale"); }
+  const head = (wantC ? wantC + ": " + aiFmt(shownTotal) + " sale" : mo.label + ": " + aiFmt(wantC ? shownTotal : monthTotal) + " sale") + " (" + mo.label + ")";
+  if (!wantC && allowed.length === AI_ALL_CENTRES.length) out.push("Total " + aiFmt(monthTotal) + " sale, " + AI_ALL_CENTRES.length + " centres.");
+  const share = wantC && monthTotal ? aiPct(shownTotal, monthTotal) : null;
+  if (share !== null) out.push("Month total " + aiFmt(monthTotal) + " me se " + share + "%.");
+  return { ok: true, v: { intent: "sales", head: head, lines: out, source: aiSrcLine("sales", mo.label), period: mo.label, centre: wantC } };
 }
 
 export default {
