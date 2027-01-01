@@ -1129,6 +1129,40 @@ const WRITES = new Set([
   "saveMccData",
 ]);
 
+// ---- build 312w: gzip the big answers on the wire ----
+// The 360 / Estimate & Gaps answer is 2.3 MB of JSON (all four centres' leads) and the
+// Sales Report aggregates are 319 KB. The browser was downloading them uncompressed,
+// which is most of the "slow page" on a phone. The JSON text is unchanged - only the
+// transfer is compressed - so every number the page prints stays exactly the same.
+async function gzIfBig(resp, request) {
+  try {
+    if (!resp || !resp.body) return resp;
+    const ct = String(resp.headers.get("content-type") || "");
+    if (ct.indexOf("json") < 0) return resp;
+    const ae = String((request && request.headers.get("accept-encoding")) || "");
+    if (ae.indexOf("gzip") < 0) return resp;
+    const buf = await resp.arrayBuffer();
+    if (!buf || buf.byteLength < 40960) {
+      return new Response(buf, { status: resp.status, headers: new Headers(resp.headers) });
+    }
+    if (typeof CompressionStream !== "function") {
+      return new Response(buf, { status: resp.status, headers: new Headers(resp.headers) });
+    }
+    const gz = await new Response(new Response(buf).body.pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+    if (!gz || gz.byteLength >= buf.byteLength) {
+      return new Response(buf, { status: resp.status, headers: new Headers(resp.headers) });
+    }
+    const h = new Headers(resp.headers);
+    h.set("content-encoding", "gzip");
+    h.set("vary", "accept-encoding");
+    h.delete("content-length");
+    try { FSTAT.note("__gz", true, "", 0); } catch (e) {}
+    return new Response(gz, { status: resp.status, headers: h });
+  } catch (e) {
+    return resp;
+  }
+}
+
 function cors() {
   return {
     "access-control-allow-origin": "*",
@@ -7234,7 +7268,7 @@ export default {
           }
         }
       } catch (e) {}
-      return resp;
+      return await gzIfBig(resp, request);
     }
     return new Response("infinity-hub-data: api only", { status: 404 });
   },
