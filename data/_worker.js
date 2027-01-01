@@ -961,6 +961,21 @@ async function readRange(env, spreadsheetId, range) {
   const hit = RSHARE.get(rk);
   if (hit && now - hit.t < ttl) { RS_META.set(rk, hit.t); return hit.v; }
   const kvKey = "rng:" + RS_BUILD + ":" + rsHash(rk);
+  /* build 313u (1 Jan, main): every sheet range used to write KV on every cold read, and with
+     27 ranges that was the single biggest eater of the 1,000 writes/day. Ranges now live in the
+     Cache API; KV is only read (free) as a cold-colo fallback. */
+  try {
+    const cRaw = await cGet("range/" + kvKey);
+    if (cRaw) {
+      const rec0 = JSON.parse(cRaw);
+      if (rec0 && rec0.t && Array.isArray(rec0.v) && rec0.v.length && now - rec0.t < ttl) {
+        if (RSHARE.size > 60) { const f = RSHARE.keys().next().value; RSHARE.delete(f); }
+        RSHARE.set(rk, { t: rec0.t, v: rec0.v });
+        RS_META.set(rk, rec0.t);
+        return rec0.v;
+      }
+    }
+  } catch (e) {}
   try {
     const rec = await env.KV.get(kvKey, "json");
     if (rec && rec.t && Array.isArray(rec.v) && rec.v.length && now - rec.t < ttl) {
@@ -975,7 +990,7 @@ async function readRange(env, spreadsheetId, range) {
   if (RSHARE.size > 60) { const first = RSHARE.keys().next().value; RSHARE.delete(first); }
   RSHARE.set(rk, { t: t, v: v });
   RS_META.set(rk, t);
-  try { await env.KV.put(kvKey, JSON.stringify({ t: t, v: v })); } catch (e) {}
+  try { await cPut("range/" + kvKey, JSON.stringify({ t: t, v: v }), 86400); } catch (e) {}
   return v;
 }
 async function readRangeRaw(env, spreadsheetId, range) {
@@ -4163,10 +4178,12 @@ async function onRequest(context) {
          prove from anywhere that the cron is warming is a shared key. One write per 10 minutes
          (~144/day) stays well inside the KV write budget. */
       try {
+        /* build 313u: once an hour, not every pass - the Cache API marker carries the fine
+           detail, KV carries only "roughly when" (24 writes/day instead of 144). */
         const prevW = await context.env.KV.get("warm:last");
         const prevT = prevW ? Number(prevW) : 0;
-        if (!prevT || Date.now() - prevT > 9.5 * 60 * 1000) {
-          await context.env.KV.put("warm:last", String(Date.now()));
+        if (!prevT || Date.now() - prevT > 60 * 60 * 1000) {
+          await kvPutSafe(context.env, "warm:last", String(Date.now()));
         }
       } catch (e) {}
       try { await pcPut("pc:" + RS_BUILD + ":warm:last", JSON.stringify({ t: Date.now() })); } catch (e) {}
@@ -7287,12 +7304,19 @@ async function errCountBump(env, kind) {
   } catch (e) {}
 }
 async function errPush(env, row) {
+  /* build 313u: the error log used to be one KV write per error. It is diagnostics, so it
+     lives in the Cache API; KV gets a copy at most once an hour. */
   try {
-    const raw = await env.KV.get(ERR_KEY);
+    const raw = await cGet("errlog/v1");
     let arr = [];
     try { arr = JSON.parse(raw || "[]") || []; } catch (e) { arr = []; }
     arr.unshift(row);
-    await env.KV.put(ERR_KEY, JSON.stringify(arr.slice(0, 40)));
+    const txt = JSON.stringify(arr.slice(0, 40));
+    await cPut("errlog/v1", txt, 86400);
+    const prev = Number((await env.KV.get("err:lastput")) || 0);
+    if (!prev || Date.now() - prev > 60 * 60 * 1000) {
+      if (await kvPutSafe(env, ERR_KEY, txt)) await kvPutSafe(env, "err:lastput", String(Date.now()));
+    }
   } catch (e) {}
 }
 
@@ -7324,13 +7348,18 @@ export default {
             /* build 313t: the KV warm marker is unreliable (the daily KV write cap has already
                eaten writes today), so the sheet-range ages decide: if the oldest range was read
                inside the TTL, the cache is warm, whatever the marker says. */
-            out.cacheWarm = (ageMs !== null && ageMs < RS_TTL_MS) || (oldest && (Date.now() - oldest) < RS_TTL_MS);
+            /* build 313u: three independent signals, and "unknown" when none of them has an
+               answer - a fresh isolate must not report the cache as cold. */
+            if (ageMs !== null && ageMs < RS_TTL_MS) out.cacheWarm = true;
+            else if (oldest && (Date.now() - oldest) < RS_TTL_MS) out.cacheWarm = true;
+            else if (ageMs === null && !oldest) out.cacheWarm = null;
+            else out.cacheWarm = false;
             out.lastRefresh = warmAt || null;
           } catch (e) { out.cache = { error: String((e && e.message) || e).slice(0, 120) }; out.cacheWarm = false; }
           try { const arr = JSON.parse((await env.KV.get(ERR_KEY)) || "[]") || []; out.errors = { count: arr.length, last: arr[0] || null }; } catch (e) { out.errors = { count: 0, last: null }; }
           try { out.errToday = JSON.parse((await env.KV.get(errDayKey())) || "{}") || {}; } catch (e) { out.errToday = {}; }
         }
-        out.ok = kvOk && (out.cacheWarm !== false);
+        out.ok = kvOk && (out.cacheWarm !== false);   /* null (unknown) is not a failure */
       } catch (e) { out.ok = false; out.error = String((e && e.message) || e).slice(0, 160); }
       return new Response(JSON.stringify(out), { status: out.ok ? 200 : 503, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
     }
