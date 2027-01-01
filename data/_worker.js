@@ -2796,6 +2796,37 @@ async function mintSession(env, uid) {
   const exp = Date.now() + SESS_TTL_MS;
   return "s1." + b64u(new TextEncoder().encode(uid)) + "." + exp + "." + (await sessSig(env, uid + "." + exp));
 }
+// ---- build 312z: real logout ----
+// The session token is a stateless HMAC (uid.exp.sig), so signing out only cleared the
+// browser copy: a stolen token kept working until it expired. A revoke marker in the
+// per-colo Cache API (never KV - KV writes are capped) makes readSession refuse it.
+// TTL = the token's own remaining life, so nothing accumulates.
+async function revMark(env, tok) {
+  try {
+    const h = (await sha(String(tok))).slice(0, 40);
+    if (!h) return "";
+    return "rev/" + h;
+  } catch (e) { return ""; }
+}
+async function revokeSession(env, tok) {
+  try {
+    const p = String(tok).split(".");
+    if (p.length !== 4) return false;
+    const exp = Number(p[2]) || 0;
+    const left = Math.min(Math.max(60, Math.floor((exp - Date.now()) / 1000)), 2 * 86400);
+    const k = await revMark(env, tok);
+    if (!k) return false;
+    await cPut(k, "1", left);
+    return true;
+  } catch (e) { return false; }
+}
+async function isRevoked(env, tok) {
+  try {
+    const k = await revMark(env, tok);
+    if (!k) return false;
+    return !!(await cGet(k));
+  } catch (e) { return false; }
+}
 async function readSession(env, tok) {
   if (!tok || String(tok).slice(0, 3) !== "s1.") return null;
   const p = String(tok).split(".");
@@ -2806,6 +2837,7 @@ async function readSession(env, tok) {
   try { uid = ub64u(p[1]); } catch (e) { return null; }
   if (!uid) return null;
   if ((await sessSig(env, uid + "." + exp)) !== p[3]) return null;
+  if (await isRevoked(env, tok)) return null;
   return uid;
 }
 // ME is what the page uses for its tabs and owner checks. The old worker builds it
@@ -5013,6 +5045,11 @@ async function onRequest(context) {
        came back as a 200 with a 0-byte body - a mistyped user ID showed nothing at all on the
        sign-in screen. The old worker is gone, so this is the whole story: answer plainly. */
     return json({ ok: false, error: "Wrong user ID or password." }, 200);
+  }
+  if (fn === "signOut") {
+    // build 312z: clear the server side too, so a copied token stops working at once.
+    const revoked = await revokeSession(context.env, tok);
+    return json({ ok: true, v: { revoked: revoked } }, 200);
   }
   if (fn === "getMe") {
     const own = await readSession(context.env, tok);
