@@ -2143,6 +2143,7 @@ async function mccStoredCallDetail(env) {
 // build 107: one place builds the native prospect payload, shared by the serve path and
 // the warmer. Warming keeps the 60 s cache hot so the first Prospect / E&G hit in a fresh
 // session does not pay the 3-4 s sheet read.
+const PROS_ROT_KEY = new Request("https://hub-pros.internal/rot");
 function prosCacheKey(want) {
   return new Request("https://hub-pros.internal/v2/" + encodeURIComponent(want || "all") + "/2026-12");
 }
@@ -3963,14 +3964,45 @@ async function onRequest(context) {
        tha. Ab optional centre arg: diya ho to sirf wahi centre, warna ek-ek karke (cron ka
        pattern) - caller jitne centres chahe alag-alag call me maange. */
     const onlyP = String(args[1] || "").trim();
-    const csP = onlyP ? [onlyP] : ["", "Malad", "Navi Mumbai", "Pune", "Thane"];
-    for (let pi = 0; pi < csP.length; pi++) {
-      const wantP = csP[pi];
+    const warmOneP = async function (wantP) {
+      const textP = await prosPayloadFor(context.env, wantP);
+      await caches.default.put(prosCacheKey(wantP), new Response(JSON.stringify({ t: Date.now(), text: textP }), { headers: { "content-type": "application/json" } }));
+    };
+    if (onlyP) {
+      try { await warmOneP(onlyP); done.push(onlyP + ":ok"); }
+      catch (e) { done.push(onlyP + ":err:" + String((e && e.message) || e).slice(0, 90)); }
+      return json({ ok: true, v: done }, 200);
+    }
+    /* build 313q (1 Jan, main): the combined call used to walk all five payloads in one
+       invocation, so the last centre (Thane) hit "Too many subrequests" and the answer carried
+       an err. A centre that is not rebuilt this pass now keeps the copy already in the cache
+       and says how old it is; the order rotates every pass so no centre is always the one
+       dropped. The all-centres payload is always built first, so Vikas's page stays warm. */
+    const t0P = Date.now();
+    const BUDGET_MS = 22000;
+    const ALLC = ["Malad", "Navi Mumbai", "Pune", "Thane"];
+    let curP = 0;
+    try { const rr = await caches.default.match(PROS_ROT_KEY); if (rr) curP = (Number(await rr.text()) || 0) % ALLC.length; } catch (e) {}
+    const orderP = [""].concat(ALLC.slice(curP), ALLC.slice(0, curP));
+    try { await caches.default.put(PROS_ROT_KEY, new Response(String((curP + 1) % ALLC.length))); } catch (e) {}
+    let stopP = false;
+    for (let pi = 0; pi < orderP.length; pi++) {
+      const wantP = orderP[pi];
+      if (!stopP && (Date.now() - t0P) > BUDGET_MS) stopP = true;
+      if (!stopP) {
+        try { await warmOneP(wantP); done.push((wantP || "all") + ":ok"); continue; }
+        catch (e) {
+          const msgP = String((e && e.message) || e);
+          if (/Too many subrequests/i.test(msgP)) stopP = true;
+          else { done.push((wantP || "all") + ":err:" + msgP.slice(0, 90)); continue; }
+        }
+      }
+      let ageS = null;
       try {
-        const textP = await prosPayloadFor(context.env, wantP);
-        await caches.default.put(prosCacheKey(wantP), new Response(JSON.stringify({ t: Date.now(), text: textP }), { headers: { "content-type": "application/json" } }));
-        done.push((wantP || "all") + ":ok");
-      } catch (e) { done.push((wantP || "all") + ":err:" + String((e && e.message) || e).slice(0, 90)); }
+        const cc = await caches.default.match(prosCacheKey(wantP));
+        if (cc) { const jj = JSON.parse(await cc.text()); if (jj && jj.t) ageS = Math.round((Date.now() - jj.t) / 1000); }
+      } catch (e) {}
+      done.push((wantP || "all") + (ageS != null ? ":ok-cached(" + ageS + "s)" : ":deferred"));
     }
     return json({ ok: true, v: done }, 200);
   }
