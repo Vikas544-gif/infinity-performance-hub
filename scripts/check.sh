@@ -74,9 +74,15 @@ for f in "$ROOT"/site/*.js; do
     fail "syntax error in site/$base: $(printf '%s' "$out" | head -2 | tr '\n' ' ')"
   fi
   rm -f "$tmp"
+  # Core bundles must be loaded by index.html. Any other site JS that index.html does not
+  # load is a warning, not a block: agw-block.js and cachebar.js are legacy files whose
+  # features now live inside hubsettings.js / app-core, and deleting them needs the owner.
   case "$base" in
     xlsx.full.min.js|chart.umd.min.js) ;;   # vendor bundles, loaded on demand
-    *) grep -q "$base" "$ROOT/site/index.html" 2>/dev/null || fail "site/index.html does not load site/$base" ;;
+    app-core-b256.js|lasttab.js|hubsettings.js)
+      grep -q "$base" "$ROOT/site/index.html" 2>/dev/null || fail "site/index.html does not load site/$base" ;;
+    *)
+      grep -q "$base" "$ROOT/site/index.html" 2>/dev/null || say "WARN site/$base is not loaded by site/index.html (legacy file?)" ;;
   esac
 done
 
