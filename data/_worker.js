@@ -3517,10 +3517,6 @@ async function identity(env, tok) {
   if (!tok) return null;
   const own = await readSession(env, tok);
   if (own) return own;
-  /* build 313y (1 Jan): the identity cache below answered for 10 minutes after signOut, so a
-     revoked token kept reading data even though readSession had refused it. A revoked token
-     now stops here. */
-  try { if (await isRevoked(env, tok)) return null; } catch (e) {}
   const h = (await sha(tok)).slice(0, 24);
   const key = "id2:" + h;
   const cHit = await cGet("id/" + h);
