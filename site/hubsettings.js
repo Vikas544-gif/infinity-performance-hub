@@ -7,15 +7,34 @@
  var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
  /* build 312: the list used to run to December of the current year, so the box opened on Dec-2027
     with an empty link. It now stops at the current month (IST). */
- var ist=new Date(Date.now()+19800000),months=[];
- var iy=ist.getUTCFullYear(),im=ist.getUTCMonth()+1;
- for(var y=2026;y<=iy;y++)for(var m=1;m<=12;m++){if(y>iy||(y===iy&&m>im))break;months.push(y+'-'+('0'+m).slice(-2));}
- if(!months.length)months.push(iy+'-'+('0'+im).slice(-2));
- var curKey=months[months.length-1];
+ /* build 312p: the list ended on the wall-clock month, so on 1 Jan it opened on Jan-2027 while
+    the data (and the app) were still on Dec-2026. The list now ends on the app's data month
+    (window.__hubMonth, set by the dashboard payload) and only falls back to the clock when that
+    is unknown. */
+ function dataMonth(){
+  try{var m=String(window.__hubMonth||"");if(/^\d{4}-\d{2}$/.test(m))return m}catch(e){}
+  return "";
+ }
+ function monthsUpTo(endKey){
+  var out=[],ey=+String(endKey).slice(0,4),em=+String(endKey).slice(5,7);
+  if(!ey||!em)return out;
+  for(var y=2026;y<=ey;y++)for(var m=1;m<=12;m++){if(y>ey||(y===ey&&m>em))break;out.push(y+'-'+('0'+m).slice(-2));}
+  return out;
+ }
+ var ist=new Date(Date.now()+19800000);
+ var clockKey=ist.getUTCFullYear()+'-'+('0'+(ist.getUTCMonth()+1)).slice(-2);
+ var endKey=dataMonth()||clockKey;
+ var months=monthsUpTo(endKey);
+ if(!months.length)months.push(clockKey);
+ var curKey=endKey;
  function label(k){var p=k.split('-');return MN[+p[1]-1]+'-'+p[0]}
  function box(){
   if(document.getElementById('hubset'))return;
   var host=document.getElementById('mcc');if(!host)return;
+  /* build 312p: the app sets window.__hubMonth once the dashboard payload lands, which is after
+     this script runs - so the list is rebuilt here, at the moment the box is drawn. */
+  var dm=dataMonth();
+  if(dm){var m2=monthsUpTo(dm);if(m2.length){months=m2;curKey=dm}}
   var d=document.createElement('div');d.id='hubset';
   d.style.cssText='margin:10px 0 14px;padding:12px 14px;border:1px solid #d9d3e8;border-radius:12px;background:#fbf9ff';
   d.innerHTML='<div style="font-weight:700;margin-bottom:6px">Report sheet link (month-wise 360 data)</div>'
@@ -41,6 +60,7 @@
      _picked=1;window.__hubsetPicked=1;
      var own=Object.keys(v).filter(function(k){return k.indexOf('sheet360:')===0&&v[k]}).sort();
      if(own.length&&!v['sheet360:'+sel.value]){sel.value=own[own.length-1].slice(9)}
+     else if(!own.length&&dataMonth()){sel.value=dataMonth()}
     }
     var val=v['sheet360:'+sel.value]||v['sheet360']||'';
     if(val)inp.value=val;
