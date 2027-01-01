@@ -6567,21 +6567,21 @@ async function aiAnswer(env, uid, q, lang) {
   return { ok: true, v: { intent: "sales", head: head, lines: out, source: aiSrcLine("sales", mo.label), period: mo.label, centre: wantC } };
 }
 
-/* build 282 (1 Jan): per-login rate limit. Nothing stopped one login from hammering
-   /api/rpc (a loop, or a stuck page), and every call can cost a Google Sheet read. This is
-   an in-memory sliding window per isolate: a token gets 240 calls a minute (a page load is
-   ~11 and the 5 s Prospect poll is 12), a caller with no session gets 60 a minute by IP.
-   Nothing is written to KV. */
-const RL_MAP = new Map();
+/* build 282e (1 Jan): per-login rate limit with a SHARED counter.
+   The first version counted in isolate memory only, and Cloudflare spreads a client's requests
+   over several isolates, so 90 rapid calls never tripped it. The counter now lives in the Cache
+   API per minute bucket (read-modify-write, no KV writes): a token gets 240 calls a minute (a
+   page load is ~11, the 5 s Prospect poll is 12), a caller with no session gets 60 by IP. The
+   race between two isolates can let a few extra calls through, which is fine for this job. */
 function rlHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-function rateLimit(key, limit, winMs) {
-  const now = Date.now();
-  const k = rlHash(key);
-  let e = RL_MAP.get(k);
-  if (!e || now - e.t > winMs) { e = { t: now, n: 0 }; RL_MAP.set(k, e); }
-  e.n++;
-  if (RL_MAP.size > 4000) { RL_MAP.clear(); }
-  return { ok: e.n <= limit, retryAfter: Math.max(1, Math.ceil((e.t + winMs - now) / 1000)) };
+async function rlCount(key) {
+  const bucket = Math.floor(Date.now() / 60000);
+  const u = new Request("https://hub-ratelimit.internal/" + encodeURIComponent(rlHash(key) + "-" + bucket));
+  let n = 0;
+  try { const r = await caches.default.match(u); if (r) n = Number(await r.text()) || 0; } catch (e) {}
+  n++;
+  try { await caches.default.put(new Request(u.url), new Response(String(n), { headers: { "cache-control": "max-age=180" } })); } catch (e) {}
+  return { n: n, retryAfter: 60 - (Math.floor(Date.now() / 1000) % 60) };
 }
 
 export default {
@@ -6598,8 +6598,9 @@ export default {
         rpcRest = JSON.stringify(aa.slice(1));
       } catch (e) {}
       /* build 282: one login cannot flood the worker. */
-      const _rl = rateLimit(rpcTok ? ("t:" + rpcTok) : ("ip:" + String(request.headers.get("cf-connecting-ip") || "anon")), rpcTok ? 240 : 60, 60000);
-      if (!_rl.ok) {
+      const _rl = await rlCount(rpcTok ? ("t:" + rpcTok) : ("ip:" + String(request.headers.get("cf-connecting-ip") || "anon")));
+      const _rlLimit = rpcTok ? 240 : 60;
+      if (_rl.n > _rlLimit) {
         return new Response(JSON.stringify({ ok: false, error: "Bahut zyada requests ek minute me. Thoda ruk kar try karo.", rateLimited: true }), { status: 429, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store", "retry-after": String(_rl.retryAfter) }, cors()) });
       }
       /* build 205: an uncaught throw here used to escape as a Cloudflare error page with no
