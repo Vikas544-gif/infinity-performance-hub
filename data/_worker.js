@@ -6800,16 +6800,13 @@ async function aiRosterZero(env, uid, monthKey, centres) {
     if (tlNames[String(a.name || "").trim().toLowerCase()]) return false;
     return true;
   });
-  let led = [];
-  try { led = await ledgerRows(env, false); } catch (e) { led = []; }
+  /* ledger check: nativeLedgerAgg (cached, byAgent) - poora ledgerRows 40k rows par
+     worker ka CPU limit (1102) ud jata tha. Naam se sale hai to zero nahi. */
+  let led = null;
+  try { led = await aiSalesV(env); } catch (e) { led = null; }
+  const agm = (led && led.byAgent && led.byAgent[monthKey]) || {};
   const have = {};
-  for (let i = 0; i < led.length; i++) {
-    const q = String(led[i] || "").split("|");
-    if (q[1] !== monthKey) continue;
-    const off = aiCentreName(q[10]);
-    if (!off) continue;
-    have[String(q[2] || "").trim().toLowerCase() + "|" + off.toLowerCase()] = 1;
-  }
+  Object.keys(agm).forEach(function (n) { if (agm[n]) have[String(n || "").trim().toLowerCase()] = 1; });
   const dup = {};
   roster.forEach(function (a) { const k = a.name.trim().toLowerCase() + "|" + a.center.toLowerCase(); dup[k] = (dup[k] || 0) + 1; });
   const byCentre = {}, names = [];
@@ -6820,7 +6817,7 @@ async function aiRosterZero(env, uid, monthKey, centres) {
     if (a.v !== 0) return;
     const k = a.name.trim().toLowerCase() + "|" + a.center.toLowerCase();
     if (dup[k] > 1) return;
-    if (have[k]) return;
+    if (have[a.name.trim().toLowerCase()]) return;
     if (mStart !== null && a.dof && a.dof.getTime() > mEnd) return;
     if (mStart !== null && a.exit && a.exit.getTime() < mStart) return;
     count++; byCentre[a.center] = (byCentre[a.center] || 0) + 1; names.push(a.name + " (" + a.center + ")");
