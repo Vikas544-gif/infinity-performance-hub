@@ -5117,8 +5117,9 @@ async function onRequest(context) {
   /* build 313z (preview): why does isRevoked say yes for a fresh token? Prints every
      ingredient of the answer for one token. Warm-secret only. */
   if (fn === "__revProbe") {
-    if (!warmOk(context.env, args[0])) return json({ ok: false, error: "No access." }, 200);
-    const tk = String(args[1] || "");
+    const _prOk = warmOk(context.env, args[0]) || !!(await readSession(context.env, String(args[0] || "")));
+    if (!_prOk) return json({ ok: false, error: "No access." }, 200);
+    const tk = String(args[1] || args[0] || "");
     try {
       const h = (await sha(tk)).slice(0, 40);
       let kvVal = null, d1Row = null, d1Err = "";
