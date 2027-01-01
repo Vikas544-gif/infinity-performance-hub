@@ -3865,7 +3865,11 @@ function renderEstIn(){
    .catch(function(e){window.__estSaving=0;if(btn)btn.disabled=false;say("Save failed: "+e,1)});
  };
  if(!ROSTER.length&&baseTries<3){baseTries++;ensureBase(function(){if(fun.base&&fun.base.centres&&fun.base.centres.length){setRoster(fun.base.centres.slice());if(st.on&&st.mode==="est")renderEst()}})}
- if(!T&&!EST.tg){EST.tg=1;try{loadFun();var tries=0,iv=setInterval(function(){tries++;if(!st.on||st.mode!=="est"||tries>25){clearInterval(iv);return}if(funReady()){clearInterval(iv);renderEst()}},1200)}catch(e){}}
+ if(!T&&!EST.tg){EST.tg=1;try{loadFun();var tries=0,iv=setInterval(function(){tries++;if(!st.on||st.mode!=="est"||tries>25){clearInterval(iv);return}if(funReady()){clearInterval(iv);renderEst()}},1200);
+  /* build 313i: on a warm open the funnel is already in memory, but the page still waited
+     for the first 1.2 s interval tick - that was most of the 607 ms. Render at once when ready. */
+  try{if(funReady()){clearInterval(iv);renderEst()}}catch(e){}
+ }catch(e){}}
  var h='<div class="mhd"><h2>\ud83d\udd2e Estimate &amp; Gaps \u00b7 '+esc(ceLabel())+' <button class="mbtn" onclick="window.__estSave()" id="estSaveBtn" style="vertical-align:middle;margin-left:8px;font-size:.72rem;padding:4px 10px;font-weight:600">\ud83d\udcbe Save to Sheet</button><span id="estUpMsg" style="display:none;font-size:.75rem;margin-left:8px"></span><button class="mbtn" data-pop="est:help" style="vertical-align:middle;margin-left:8px;font-size:.72rem;padding:4px 10px;font-weight:600">How to read this page</button><small>What your own numbers say should happen, what really happened, and where it breaks. The numbers come from your own sheets: the report files you mail, the Sales Report sheet and the DC sheet.</small></h2></div>'
  +'<!--EHERO-->'+'<div class="mfbar" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div class="mfttl">Report filters</div><div class="mff"><label for="estCe">\ud83c\udfe2 Centre</label><select id="estCe">'+ceOpts()+'</select></div>'
  +'<div class="mff"><label for="estMo">\ud83d\uddd3\ufe0f Month</label><select id="estMo">'+estMoOpts()+'</select></div>'
