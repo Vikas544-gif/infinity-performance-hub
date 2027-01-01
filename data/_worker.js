@@ -5371,7 +5371,9 @@ async function onRequest(context) {
       if (!qA) return json({ ok: false, error: "Sawal khali hai." }, 200);
       const rA = await aiAnswer(context.env, uidA, qA, String(aA.lang || "hi"));
       const rec = { t: new Date().toISOString(), by: uidA, q: qA, intent: (rA && rA.v && rA.v.intent) || "error", ok: !!(rA && rA.ok), head: (rA && rA.v && rA.v.head) || (rA && rA.error) || "", path: (rA && rA.v && rA.v.path) || "", tool: (rA && rA.v && rA.v.tool) || "", ms: (rA && rA.v && rA.v.ms) || 0 };
-      try { waitUntil(aiLogPush(context.env, rec)); } catch (e) { try { await aiLogPush(context.env, rec); } catch (e2) {} }
+      let logOk = false;
+      try { await aiLogPush(context.env, rec); logOk = true; } catch (e) { logOk = false; }
+      try { if (rA && rA.v) rA.v.logOk = logOk; } catch (e) {}
       return json(rA, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
@@ -5382,7 +5384,7 @@ async function onRequest(context) {
       if (!meL || !meL.owner) return json({ ok: false, error: "Only the owner can see the AI log." }, 200);
       let arr = [];
       try { const cur = await context.env.KV.get("ailog:recent"); if (cur) arr = JSON.parse(cur) || []; } catch (e) {}
-      return json({ ok: true, v: { rows: arr } }, 200);
+      return json({ ok: true, v: { rows: arr, count: arr.length, key: "ailog:recent" } }, 200);
     } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
 
@@ -6813,6 +6815,31 @@ async function aiLlmPlan(env, q, allowed, nowLabel) {
   } catch (e) { clearTimeout(t); return null; }
 }
 
+
+/* second step: 1-2 line "kyun" - sirf tool ke numbers se, koi naya number nahi */
+async function aiWhyLine(env, q, toolName, ans, lang) {
+  const key = (env && (env.GEMINI_KEY || env.GEMINI_API_KEY)) || "";
+  if (!key) return "";
+  const model = (env && env.GEMINI_MODEL) || "gemini-3.1-flash-lite";
+  const facts = (ans && ans.head ? ans.head : "") + "\n" + ((ans && ans.lines ? ans.lines : []).slice(0, 6).join("\n"));
+  const prompt = "Neeche ek data tool ka jawab hai. Sirf in numbers ko use karke 1-2 chhoti line me batao ki kyun aisa hai aur kya dekhna chahiye.\n"
+    + "Naya number, andaaza ya bahar ka gyaan mat do. Number na ho to number mat likho. Hinglish, seedhi baat, 200 character se kam.\n"
+    + "Sawal: " + q + "\nTool: " + toolName + "\nJawab:\n" + facts;
+  const ctrl = new AbortController();
+  const t = setTimeout(function () { ctrl.abort(); }, 6000);
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key, {
+      method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 120 } })
+    });
+    clearTimeout(t);
+    if (!r.ok) return "";
+    const j = await r.json();
+    const txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(function (p) { return p.text || ""; }).join(" ").trim();
+    return txt.slice(0, 240);
+  } catch (e) { clearTimeout(t); return ""; }
+}
+
 /* --- v2 entry point: LLM plan -> tool -> answer; warna v1 --- */
 async function aiAnswer(env, uid, q, lang) {
   const t0 = Date.now();
@@ -6828,8 +6855,19 @@ async function aiAnswer(env, uid, q, lang) {
   try {
     const plan = await aiLlmPlan(env, String(q || ""), sc.centres, nowLabel);
     if (plan && plan.tool) {
-      const out = await aiToolRun(env, sc, String(plan.tool), plan.args || {});
-      if (out && out.ok) { out.v.path = "llm"; out.v.tool = plan.tool; out.v.ms = Date.now() - t0; out.v.llm = { key: hasKey, model: modelName, plan: true }; return out; }
+      /* sawal me month nahi bola -> LLM ka guess hata do, tool latest data month lega */
+      const qAskedMonth = /\b(20\d\d)\b|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|pichl|last month/i.test(String(q || ""));
+      const args2 = Object.assign({}, plan.args || {});
+      if (!qAskedMonth) { delete args2.month; }
+      if (args2.centre && sc.centres.indexOf(String(args2.centre)) < 0) args2.centre = "";
+      const out = await aiToolRun(env, sc, String(plan.tool), args2);
+      if (out && out.ok) {
+        out.v.path = "llm"; out.v.tool = plan.tool;
+        try { const why = await aiWhyLine(env, String(q || ""), String(plan.tool), out.v, lang); if (why) out.v.why = why; } catch (e) {}
+        out.v.ms = Date.now() - t0;
+        out.v.llm = { key: hasKey, model: modelName, plan: true };
+        return out;
+      }
     }
   } catch (e) { v2err = String((e && e.message) || e); }
   const r = await aiAnswerV1(env, uid, q, lang);

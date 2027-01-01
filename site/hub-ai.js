@@ -34,6 +34,7 @@
     + '#aiPanel .aiq{font-size:12px;opacity:.6;margin:0 0 6px}'
     + '#aiPanel .aih{font-size:19px;font-weight:800;margin:0 0 8px;line-height:1.3}'
     + '#aiPanel .ail{margin:3px 0;font-size:13.5px}'
+    + '#aiPanel .aiwhy{margin:2px 0 8px;font-size:13px;font-style:italic;opacity:.85;border-left:3px solid #6d28d955;padding-left:8px}'
     + '#aiPanel .aisrc{margin-top:9px;font-size:11.5px;opacity:.65;border-top:1px dashed var(--line,#0002);padding-top:7px}'
     + '#aiPanel .aiwarn{border-left-color:#e0a800}'
     + '#aiPanel .aiempty{opacity:.6;font-size:13px;margin:6px 0 12px}'
@@ -96,8 +97,9 @@
     }
     var v = j.v || {};
     var head = v.head || "", lines = v.lines || [], src = v.source || "";
+    var why = v.why || "";
     if (LANG === "en") head = toEn(head, v), lines = lines.map(function (x) { return toEn(x, v); });
-    out.innerHTML = '<div class="aicard"><div class="aiq">' + esc(q) + '</div><div class="aih">' + esc(head) + '</div>' + line({ lines: lines }) + (src ? '<div class="aisrc">' + esc(src) + (v.period ? " · " + esc(v.period) : "") + '</div>' : '') + '</div>';
+    out.innerHTML = '<div class="aicard"><div class="aiq">' + esc(q) + '</div><div class="aih">' + esc(head) + '</div>' + (why ? '<div class="aiwhy">' + esc(why) + '</div>' : '') + line({ lines: lines }) + (src ? '<div class="aisrc">' + esc(src) + (v.period ? " · " + esc(v.period) : "") + '</div>' : '') + '</div>';
   }
   /* English view: the numbers are the same; only the wording changes. */
   function toEn(s, v) {
