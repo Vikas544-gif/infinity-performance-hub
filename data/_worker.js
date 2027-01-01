@@ -6817,6 +6817,30 @@ async function aiAnswer(env, uid, q, lang) {
   return r;
 }
 
+/* build 282j (1 Jan): rlCount/errPush/ERR_KEY ke definitions master ke merge me chhoot gaye the
+   (call sites the, functions nahi) - us haalat me har RPC "rlCount is not defined" deta. Yahan
+   wapas jod diye gaye hain. */
+function rlHash(x) { let h = 2166136261; for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+async function rlCount(key) {
+  const bucket = Math.floor(Date.now() / 60000);
+  const u = new Request("https://hub-ratelimit.internal/" + encodeURIComponent(rlHash(key) + "-" + bucket));
+  let n = 0;
+  try { const r = await caches.default.match(u); if (r) n = Number(await r.text()) || 0; } catch (e) {}
+  n++;
+  try { await caches.default.put(new Request(u.url), new Response(String(n), { headers: { "cache-control": "max-age=180" } })); } catch (e) {}
+  return { n: n, retryAfter: 60 - (Math.floor(Date.now() / 1000) % 60) };
+}
+const ERR_KEY = "err:recent";
+async function errPush(env, row) {
+  try {
+    const raw = await env.KV.get(ERR_KEY);
+    let arr = [];
+    try { arr = JSON.parse(raw || "[]") || []; } catch (e) { arr = []; }
+    arr.unshift(row);
+    await env.KV.put(ERR_KEY, JSON.stringify(arr.slice(0, 40)));
+  } catch (e) {}
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
