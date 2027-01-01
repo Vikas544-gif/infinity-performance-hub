@@ -5114,6 +5114,25 @@ async function onRequest(context) {
   }
 
   // Build 72 probe: does a last-known-good copy exist for this fn/args? Read-only.
+  /* build 313z (preview): why does isRevoked say yes for a fresh token? Prints every
+     ingredient of the answer for one token. Warm-secret only. */
+  if (fn === "__revProbe") {
+    if (!warmOk(context.env, args[0])) return json({ ok: false, error: "No access." }, 200);
+    const tk = String(args[1] || "");
+    try {
+      const h = (await sha(tk)).slice(0, 40);
+      let kvVal = null, d1Row = null, d1Err = "";
+      try { kvVal = await context.env.KV.get("rev:" + h); } catch (e) { kvVal = "ERR " + String((e && e.message) || e).slice(0, 60); }
+      try {
+        d1Row = await context.env.DB.prepare("SELECT tid, uid, issued, revoked_at FROM hub_sessions WHERE tid=?").bind(h).first();
+      } catch (e) { d1Err = String((e && e.message) || e).slice(0, 120); }
+      let cVal = null;
+      try { cVal = await cGet("rev/" + h); } catch (e) {}
+      let isRev = null;
+      try { isRev = await isRevoked(context.env, tk); } catch (e) { isRev = "ERR " + String((e && e.message) || e).slice(0, 60); }
+      return json({ ok: true, v: { tid: h, kvVal: kvVal, d1Row: d1Row, d1Err: d1Err, cVal: cVal, isRevoked: isRev, hasDB: !!context.env.DB } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
   if (fn === "__lg") {
     if (!warmOk(context.env, args[0])) return json({ ok: false, error: "No access." }, 200);
     try {
