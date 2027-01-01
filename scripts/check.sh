@@ -118,6 +118,9 @@ W="$ROOT/data/_worker.js"
 grep -q 'async function d1Revoke' "$W" || fail "signOut revoke: D1 revoke helper missing"
 grep -q 'async function d1IsRevoked' "$W" || fail "signOut revoke: D1 revoke check missing"
 grep -q 'if (await isRevoked(env, tok)) return null;' "$W" || fail "signOut revoke: readSession must refuse a revoked token"
+grep -q 'let REV_V2 = true' "$W" || fail "signOut revoke: revoke v2 must be the default"
+grep -q 'a payload-cache hit used to skip the session check entirely' "$W" || fail "signOut revoke: a payload-cache hit must check the session"
+grep -q 'the identity cache answered for 10 minutes after a signOut' "$W" || fail "signOut revoke: signOut must drop the identity cache"
 say "OK   revoke  D1 session + revoke check present before the payload cache"
 
 # ---------- result ----------
