@@ -6503,7 +6503,7 @@ async function aiAnswerV1(env, uid, q, lang) {
   const isTop = /top|best|sabse (acha|achha|best)|highest/.test(s);
   const isLow = /peeche|piche|behind|zero|lowest|worst|kam sale|weak|sabse kam/.test(s);
   const isDay = /kal|yesterday|aaj|today|din|day/.test(s);
-  const anySignal = isConv || isGap || isTop || isLow || isDay || !!wantC || /sale|sales|kitna|kitni|total|number|report|bata|batao|kya|kaisa|kaisi|mahine|month|week|hafte|\b\d{1,2}\b/.test(s);
+  const anySignal = isConv || isGap || isTop || isLow || isDay || !!wantC || /sale|sales|kitna|kitni|total|number|report|bata|batao|kya|kaisa|kaisi|mahine|month|week|hafte|compar|compare|charo|chaar|sab centre|all centre|centre wise|center wise|\b\d{1,2}\b/.test(s);
   if (!anySignal) {
     return { ok: true, v: { intent: "help", head: "Ye sawal mere paas nahi hai - main sirf Hub ke data se jawab deta hoon.", lines: ["Pooch sakte hain: \"December me Thane ka conversion kitna tha?\"", "\"Kaun 3 agents sabse peeche hain?\"", "\"Prospect vs sale ka gap kahan hai?\"", "\"Kal ka din kaisa tha?\"", "\"Is mahine ka total sale?\"", "\"Sabse top 3 agents kaun?\""], source: "", period: "" } };
   }
@@ -6857,6 +6857,12 @@ async function aiWhyLine(env, q, toolName, ans, lang) {
 /* --- v2 entry point: LLM plan -> tool -> answer; warna v1 --- */
 async function aiAnswer(env, uid, q, lang) {
   const t0 = Date.now();
+  /* build 316: jo cheez data me hi nahi hai, uska jawab kabhi mat do (profit/revenue/rupee) */
+  const _sq = String(q || "").toLowerCase();
+  if (/(profit|revenue|rupee|paisa|₹|salary|incentive|bonus|margin|turnover|collection|recovery|kharch|cost per|expense)/.test(_sq)) {
+    return { ok: true, v: { intent: "nodata", head: "Ye data Hub me nahi hai.", lines: ["Hub ke sheets me profit / revenue / rupee ka koi column nahi hai.", "Jo data hai: sale count, leads, conversion %, prospect committed/paid, DC, target, agent-wise sale.", "Aise pooch sakte hain: \"December me Thane ka sale kitna?\" ya \"Is mahine ka conversion?\""], source: "", period: "", path: "guard", llm: { key: false, plan: false } } };
+  }
+
   let sc = null;
   try { sc = await aiAllowedCentres(env, uid); } catch (e) { sc = null; }
   if (!sc) return { ok: false, error: "No access." };
