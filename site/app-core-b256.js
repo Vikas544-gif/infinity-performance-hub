@@ -3872,8 +3872,16 @@ function renderEstIn(){
   +'<div class="mff"><label>\ud83d\udcc5 Latest data day</label><div class="mfro">'+esc(M.td&&M.td!=="0000"?M.td:"-")+'</div></div>'
  +'<div class="mff"><label>\ud83d\udcc2 Data period</label><div class="mfro">'+(D.leads.length?esc(D.period||"-"):"no files yet")+'</div></div></div>';
  if(!D.leads.length&&!Object.keys(DC).length){
-  root.innerHTML=h.split('<!--EHERO-->')[0]+'<div class="mnote" id="estLoading" style="margin:-4px 2px 12px">Reading the Infinity 360 Report sheet\u2026 this page fills in by itself as soon as the sheet data arrives (usually a few seconds). Nothing to drop.</div>';wireEst();
-  try{setTimeout(function(){var el=document.getElementById("estLoading");if(el&&!Object.keys(DC).length)el.innerHTML="Still reading the sheet\u2026 a cold read can take up to 20 seconds. The page fills in by itself when it lands; nothing to drop.";},6000)}catch(e){}
+  /* build 312q: loading ke waqt filter row chhupi rehti thi par usme "All centres - 0 leads" aur
+     ek month ka naam dikh raha tha. Ab wahan grey shimmer hai - koi adhoora number nahi, koi
+     "reading..." text nahi. */
+  root.innerHTML=h.split('<!--EHERO-->')[0]
+   +'<div class="mfbar" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div class="mfttl">Report filters</div>'
+   +'<div class="mff"><label>\ud83c\udfe2 Centre</label><div class="mfro"><span class="hubsk"></span></div></div>'
+   +'<div class="mff"><label>\ud83d\uddd3\ufe0f Month</label><div class="mfro"><span class="hubsk"></span></div></div>'
+   +'<div class="mff"><label>\ud83d\udcc5 Latest data day</label><div class="mfro"><span class="hubsk"></span></div></div>'
+   +'<div class="mff"><label>\ud83d\udcc2 Data period</label><div class="mfro"><span class="hubsk"></span></div></div></div>'
+   +'<div style="padding:6px 2px 14px"><div class="hubsk tall" style="width:46%;margin-bottom:10px"></div><div class="hubsk" style="width:88%;margin-bottom:8px"></div><div class="hubsk" style="width:72%;margin-bottom:8px"></div><div class="hubsk" style="width:80%"></div></div>';wireEst();
   try{if(!window.__estRetry){window.__estRetry=1;setTimeout(function(){window.__estRetry=0;try{if(!Object.keys(DC).length&&typeof mccServerLoad==="function"){mccServerLoad(function(){try{renderEst()}catch(e){}})}}catch(e){}},3000)}}catch(e){}
   return}
  if(!D.leads.length){var _repMs=(EST.repMonths||[]),_noRep=_repMs.indexOf(EST.mon)<0;
