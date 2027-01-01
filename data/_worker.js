@@ -811,6 +811,13 @@ async function prosBuildOne(env, centre) {
       const chead = (prow[0] || []).map(function(x) { return S(x).toLowerCase(); });
       const pidx = function(name) { return chead.indexOf(name.toLowerCase()); };
       const pRm = pidx("Counsellor Name"), pCl = pidx("Client Name"), pPr = pidx("Product"), pTl = pidx("TL Name"), pSt = pidx("Lead Status"), pEx = pidx("Expected Payment Date"), pCr = pidx("Call Recording Available on EC"), pCd = pidx("Prospect Created On");
+      /* build 316d: prospect columns header ke naam se aate hain, position se nahi. Koi expected
+         header na mile to error log me saaf likho: kaunsa header, kaunsi sheet, kaunsa centre. */
+      try {
+        const missH = [];
+        [["Counsellor Name", pRm], ["Client Name", pCl], ["Product", pPr], ["TL Name", pTl], ["Lead Status", pSt], ["Expected Payment Date", pEx]].forEach(function (x) { if (x[1] < 0) missH.push(x[0]); });
+        if (missH.length) { try { await errPush(env, { t: new Date().toISOString(), fn: "prosBuildOne", centre: centre, sheet: spec[1], missing: missH }); } catch (e) {} }
+      } catch (e) {}
       const prospects = [], plist = [];
       const pbody = prow.slice(1);
       for (let i = 0; i < pbody.length; i++) {
@@ -3898,7 +3905,7 @@ async function onRequest(context) {
         const textP = await prosPayloadFor(context.env, wantP);
         await caches.default.put(prosCacheKey(wantP), new Response(JSON.stringify({ t: Date.now(), text: textP }), { headers: { "content-type": "application/json" } }));
         done.push((wantP || "all") + ":ok");
-      } catch (e) { done.push((wantP || "all") + ":err"); }
+      } catch (e) { done.push((wantP || "all") + ":err:" + String((e && e.message) || e).slice(0, 90)); }
     }
     return json({ ok: true, v: done }, 200);
   }
@@ -4331,6 +4338,13 @@ async function onRequest(context) {
       const chead = (prow[0] || []).map(function(x) { return S(x).toLowerCase(); });
       const pidx = function(name) { return chead.indexOf(name.toLowerCase()); };
       const pRm = pidx("Counsellor Name"), pCl = pidx("Client Name"), pPr = pidx("Product"), pTl = pidx("TL Name"), pSt = pidx("Lead Status"), pEx = pidx("Expected Payment Date"), pCr = pidx("Call Recording Available on EC"), pCd = pidx("Prospect Created On");
+      /* build 316d: prospect columns header ke naam se aate hain, position se nahi. Koi expected
+         header na mile to error log me saaf likho: kaunsa header, kaunsi sheet, kaunsa centre. */
+      try {
+        const missH = [];
+        [["Counsellor Name", pRm], ["Client Name", pCl], ["Product", pPr], ["TL Name", pTl], ["Lead Status", pSt], ["Expected Payment Date", pEx]].forEach(function (x) { if (x[1] < 0) missH.push(x[0]); });
+        if (missH.length) { try { await errPush(env, { t: new Date().toISOString(), fn: "prosBuildOne", centre: centre, sheet: spec[1], missing: missH }); } catch (e) {} }
+      } catch (e) {}
       const prospects = [], plist = [];
       const pbody = prow.slice(1);
       for (let i = 0; i < pbody.length; i++) {
