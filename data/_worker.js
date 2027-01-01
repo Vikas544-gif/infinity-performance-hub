@@ -945,7 +945,7 @@ const RSHARE = new Map();
    The cache key carries the build and the range, so a new build never serves old data and
    one range never answers for another. No D1, no copy - cache only. */
 const RS_TTL_MS = 12 * 60 * 1000;
-const RS_BUILD = "b278";
+const RS_BUILD = "b317";
 function rsHash(t) {
   let h = 5381;
   for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
@@ -1097,6 +1097,21 @@ function dailyTtlMs(key) {
 }
 const RL_HITS = new Map(); // build 158: uid -> {n,t} per-minute window for the heavy reads
 const HEAVY = new Set(["getLeadData", "getProspectData", "getMccData", "getSalesLedger", "getAttDcData", "getLedgerAggregates", "getLedgerAgentAggregates", "getLeadSales", "getLeadOverview", "getProspectConfig", "getSalesReportData"]); // wait for a fresh read past this age (the edge still serves stale instantly) // background refresh cadence target
+/* ===== build 317 (2 Jan 01:25): no data without a session =====
+   Until now getLeadData and getSalesLedger answered a call that carried a bogus token ("x")
+   or no token at all: they read the sheets with the service account and returned real
+   numbers to anyone who knew the worker URL. getMe and getProspectData were the only two
+   that said "No access.".
+   The gate below is default-deny: every RPC needs a live session (readSession - signature,
+   expiry and revoke state) except the two kinds that have their own proof:
+     - PUB_FNS: the login call itself (args[0] is the user id, not a token).
+     - the internal/warm/cron calls, which already carry WARM_SECRET or CRON_SECRET.
+   Nothing else is exempt, so a new RPC is closed by default instead of open by default. */
+const PUB_FNS = new Set(["login"]);
+function secretFn(fn) {
+  const n = String(fn || "");
+  return n.slice(0, 2) === "__" || n === "warm" || n === "warmIfStale" || n === "syncNow" || n === "snapBuild";
+}
 const KVW = new Map();      // snapshot key -> last KV write (build 67)
 const INFLIGHT = new Map();   // snapshot key -> {p, t}
 const FAILS = new Map();      // snapshot key -> {n, until}
@@ -3564,6 +3579,18 @@ async function onRequest(context) {
   const waitUntil = context.waitUntil.bind(context);
   FSTAT.fn = fn; FSTAT.t0 = Date.now();
   try { waitUntil(FSTAT.flush(context.env)); } catch (e) {}
+
+  /* build 317: the session gate. Default-deny, see PUB_FNS above. A missing, forged, expired
+     or revoked token gets the same answer every data function already used: "No access." */
+  try {
+    const _secOk = secretFn(fn) && (warmOk(context.env, tok) || cronOk(context.env, request));
+    if (!_secOk && !PUB_FNS.has(fn)) {
+      const _uidG = await readSession(context.env, tok);
+      if (!_uidG) return json({ ok: false, error: "No access." }, 200);
+    }
+  } catch (e) {
+    return json({ ok: false, error: "No access." }, 200);
+  }
 
   // kvAdmin (owner only): storage report and cleanup. actions: report | purgePrefix | purgeKey
   if (fn === "kvAdmin") {

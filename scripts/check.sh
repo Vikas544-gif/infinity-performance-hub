@@ -123,6 +123,22 @@ grep -q 'a payload-cache hit used to skip the session check entirely' "$W" || fa
 grep -q 'the identity cache answered for 10 minutes after a signOut' "$W" || fail "signOut revoke: signOut must drop the identity cache"
 say "OK   revoke  D1 session + revoke check present before the payload cache"
 
+# ---------- 4b. the session gate must not regress ----------
+# 2 Jan: getLeadData and getSalesLedger answered a bogus token ("x") and no token at all.
+# Default-deny gate: only login and the secret-gated internal calls skip the session check.
+grep -q 'const PUB_FNS = new Set(\["login"\])' "$W" || fail "auth gate: PUB_FNS allowlist missing (default-deny gate gone)"
+grep -q 'function secretFn(fn)' "$W" || fail "auth gate: secretFn (warm/cron exemption) missing"
+grep -q 'if (!_uidG) return json({ ok: false, error: "No access." }, 200);' "$W" || fail "auth gate: an RPC without a live session must answer No access."
+# The gate has to sit in onRequest before the dispatcher branches, not inside one of them.
+gate_line=$(grep -n 'const _uidG = await readSession' "$W" | head -1 | cut -d: -f1)
+lead_branch=$(grep -n 'fn === "getLeadData" || fn === "getLeadSales"' "$W" | head -1 | cut -d: -f1)
+if [ -z "$gate_line" ] || [ -z "$lead_branch" ]; then
+  fail "auth gate: could not locate the gate or the getLeadData branch"
+elif [ "$gate_line" -ge "$lead_branch" ]; then
+  fail "auth gate: the gate must run before the data branches"
+fi
+say "OK   auth    every RPC needs a session before the dispatcher runs"
+
 # ---------- result ----------
 if [ "$FAIL" -ne 0 ]; then
   say ""
