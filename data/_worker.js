@@ -2822,6 +2822,10 @@ async function mintSession(env, uid) {
    sale or sheet data. Every call is optional: no binding or a failed query keeps the old
    KV / Cache behaviour. */
 const REVC = new Map();   // tid -> {rev:bool, t:ms}
+/* build 313z (1 Jan): revoke v2 sits behind a request header until it is proven:
+   x-rev-v2: 1 turns on (a) the revoke check before the identity cache, (b) a 45 s identity
+   cache, (c) deleting the identity cache entry on signOut. Without the header nothing changes. */
+let REV_V2 = false;
 async function d1Ensure(env) {
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS hub_sessions (tid TEXT PRIMARY KEY, uid TEXT, issued INTEGER, revoked_at INTEGER)").run();
@@ -3517,6 +3521,7 @@ async function identity(env, tok) {
   if (!tok) return null;
   const own = await readSession(env, tok);
   if (own) return own;
+  if (REV_V2) { try { if (await isRevoked(env, tok)) return null; } catch (e) {} }
   const h = (await sha(tok)).slice(0, 24);
   const key = "id2:" + h;
   const cHit = await cGet("id/" + h);
@@ -3525,7 +3530,7 @@ async function identity(env, tok) {
   if (cached) {
     try {
       const u = JSON.parse(cached).uid || null;
-      if (u) await cPut("id/" + h, u, 600);
+      if (u) await cPut("id/" + h, u, REV_V2 ? 45 : 600);
       return u;
     } catch (e) {}
   }
@@ -5213,6 +5218,14 @@ async function onRequest(context) {
   if (fn === "signOut") {
     // build 312z: clear the server side too, so a copied token stops working at once.
     const revoked = await revokeSession(context.env, tok);
+    /* build 313z: the identity cache answered for 10 minutes after a signOut - drop it */
+    if (REV_V2) {
+      try {
+        const h = (await sha(String(tok))).slice(0, 24);
+        await caches.default.delete(new Request(ckey("id/" + h)));
+        try { await context.env.KV.delete("id2:" + h); } catch (e) {}
+      } catch (e) {}
+    }
     return json({ ok: true, v: { revoked: revoked } }, 200);
   }
   if (fn === "getMe") {
@@ -7417,6 +7430,7 @@ async function errPush(env, row) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    try { REV_V2 = String(request.headers.get("x-rev-v2") || "") === "1"; } catch (e) { REV_V2 = false; }
     /* build 282g: /health - GET jo batata hai KV, cache warm, last refresh, build. */
     if (url.pathname === "/health") {
       const out = { ok: true, build: RS_BUILD, at: new Date().toISOString() };
