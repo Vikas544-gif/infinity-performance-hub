@@ -11,7 +11,7 @@ say() { printf '%s\n' "$*"; }
 fail() { printf 'BLOCKED: %s\n' "$*"; FAIL=1; }
 
 # Helpers that other code calls. Definition missing while a call site exists = broken build.
-HELPERS="rlCount errPush ERR_KEY aiLogPush aiLogRead aiWhyLine aiLatestMonth aiToolRun aiAnswer aiAnswerV1 aiMonthOrd aiAllowedCentres"
+HELPERS="rlCount errPush ERR_KEY aiLogPush aiLogRead aiWhyLine aiLatestMonth aiToolRun aiAnswer aiAnswerV1 aiMonthOrd aiAllowedCentres aiPct2 aiRosterZero aiDcAnswer"
 # RPC entry points are strings in the dispatcher, not JS definitions - check them separately.
 RPC_FNS="aiAsk aiLogs"
 

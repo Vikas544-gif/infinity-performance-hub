@@ -6375,6 +6375,8 @@ function aiFmt(n) {
   return x.toLocaleString("en-IN");
 }
 function aiPct(a, b) { return b ? Math.round(1000 * a / b) / 10 : null; }
+/* build 316: page jaisa 2 decimal (2.63, 2.6 nahi) */
+function aiPct2(a, b) { return b ? Math.round(10000 * a / b) / 100 : null; }
 function aiMonthKey(y, m) { return AI_MON3[m] + " " + y; }
 
 function aiParseMonth(q) {
@@ -6503,11 +6505,18 @@ async function aiAnswerV1(env, uid, q, lang) {
   const isTop = /top|best|sabse (acha|achha|best)|highest/.test(s);
   const isLow = /peeche|piche|behind|zero|lowest|worst|kam sale|weak|sabse kam/.test(s);
   const isDay = /kal|yesterday|aaj|today|din|day/.test(s);
+  const isEst = /estimate|estimat|e ?& ?g|e and g/.test(s);
+  const isDc = /\bdc\b|man[\s-]?day|attendance/.test(s);
   const anySignal = isConv || isGap || isTop || isLow || isDay || !!wantC || /sale|sales|kitna|kitni|total|number|report|bata|batao|kya|kaisa|kaisi|mahine|month|week|hafte|compar|compare|charo|chaar|sab centre|all centre|centre wise|center wise|\b\d{1,2}\b/.test(s);
   if (!anySignal) {
     return { ok: true, v: { intent: "help", head: "Ye sawal mere paas nahi hai - main sirf Hub ke data se jawab deta hoon.", lines: ["Pooch sakte hain: \"December me Thane ka conversion kitna tha?\"", "\"Kaun 3 agents sabse peeche hain?\"", "\"Prospect vs sale ka gap kahan hai?\"", "\"Kal ka din kaisa tha?\"", "\"Is mahine ka total sale?\"", "\"Sabse top 3 agents kaun?\""], source: "", period: "" } };
   }
 
+  /* build 316: Estimate & Gaps ka gap report files se banta hai, sheet se nahi -
+     is liye us sawal par AI koi number nahi deta (guess nahi). */
+  if (isEst) {
+    return { ok: true, v: { intent: "estimate", head: "Estimate & Gaps ka gap report files se banta hai - is mahine ki files Hub me nahi hain, is liye wo number main nahi deta.", lines: ["Files aane par page khud gap dikha dega.", "Bina guess ke jo bataya ja sakta hai: sale, conversion, prospect committed/paid, DC."], source: "", period: "" } };
+  }
   const askedMonthV1 = /\b(20\d\d)\b|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|pichl|last month/i.test(s);
   const led = await aiSalesV(env);
   const byCenter = led.byCenter || {}, byMonth = led.byMonth || {}, byAgent = led.byAgent || {};
@@ -6543,14 +6552,20 @@ async function aiAnswerV1(env, uid, q, lang) {
       const leads = (e.n || 0) + (e.r || 0);
       const sales = (byCenter[mo.key] || {})[c] || 0;
       totS += sales; totL += leads;
-      const pc = aiPct(sales, leads);
+      const pc = aiPct2(sales, leads);
       rows.push({ centre: c, sales: sales, leads: leads, conv: pc });
       out.push(c + ": " + sales + " sale / " + aiFmt(leads) + " lead = " + (pc === null ? "-" : pc + "%"));
     }
     const head = wantC
-      ? wantC + " ka conversion " + (aiPct(totS, totL) === null ? "-" : aiPct(totS, totL) + "%") + " (" + mo.label + ")"
-      : "Conversion " + mo.label + ": " + (aiPct(totS, totL) === null ? "-" : aiPct(totS, totL) + "%") + " (sab centres)";
+      ? wantC + " ka conversion " + (aiPct2(totS, totL) === null ? "-" : aiPct2(totS, totL) + "%") + " (" + mo.label + ")"
+      : "Conversion " + mo.label + ": " + (aiPct2(totS, totL) === null ? "-" : aiPct2(totS, totL) + "%") + " (sab centres)";
     return { ok: true, v: { intent: "conversion", head: head, lines: out, nums: rows, source: aiSrcLine("conversion", mo.label), period: mo.label, centre: wantC } };
+  }
+
+  if (isDc) {
+    const dres = await aiDcAnswer(env, mo, centres, wantC);
+    if (!dres) return { ok: true, v: { intent: "dc", head: "Data nahi hai: " + mo.label + " ka DC sheet se nahi aaya.", lines: [], source: "DC sheet", period: mo.label } };
+    return { ok: true, v: { intent: "dc", head: dres.head, lines: dres.lines, source: dres.source, period: dres.period, centre: wantC } };
   }
 
   if (isGap) {
@@ -6684,7 +6699,8 @@ const AI_TOOL_DOC = [
   "getTopAgents{month, centre, n} -> sabse zyada sale wale agents",
   "getZeroAgents{month, centre} -> target hai par sale 0 wale agents",
   "getDaySales{date:'YYYY-MM-DD', centre} -> us din ke sale",
-  "getGap{month, centre} -> committed vs paid vs sale ka gap"
+  "getDc{month, centre} -> DC (man days) us month ka, centre-wise",
+  "getProspectGap{month, centre} -> committed vs paid vs sale ka gap"
 ].join("\n");
 
 /* data ka latest month (string sort galat, date se compare) */
@@ -6715,8 +6731,105 @@ function aiAnswerObj(head, lines, source, period, centre, extra) {
   return { ok: true, v: Object.assign({ intent: "tool", head: head, lines: lines, source: source, period: period || "", centre: centre || "" }, extra || {}) };
 }
 
+
+/* build 316: centre ka naam ek hi tarah (sheet me "Airoli" bhi likha hota hai) */
+function aiCentreName(s) {
+  const t = String(s === undefined || s === null ? "" : s).trim().toLowerCase();
+  if (t === "airoli" || t === "navi mumbai") return "Navi Mumbai";
+  if (t === "thane") return "Thane";
+  if (t === "malad") return "Malad";
+  if (t === "pune") return "Pune";
+  return String(s === undefined || s === null ? "" : s).trim();
+}
+/* build 316: DC do jagah hota hai - DC sheet (month ka DC) aur Prospect sheet ka MTD DC.
+   Pehla head me, doosra line me. Koi number guess nahi. */
+async function aiDcAnswer(env, mo, centres, wantC) {
+  let dcMap = null;
+  try { const pl = await nativeAttDcPayload(env); dcMap = (pl && pl.dc) || null; } catch (e) { dcMap = null; }
+  if (!dcMap) return null;
+  const cm = dcMap[mo.key] || {};
+  if (!Object.keys(cm).length) return null;
+  let total = 0; const lines = [];
+  for (let i = 0; i < centres.length; i++) {
+    const c = centres[i]; const n = cm[c] || 0; total += n;
+    if (centres.length > 1) lines.push(c + ": " + aiFmt(n) + " DC");
+  }
+  let prosDc = 0, prosOk = false;
+  for (let i = 0; i < centres.length; i++) {
+    try { const rr = await nativeAgentFunnelPros(env, { centre: centres[i] }); if (rr && rr.totals) { prosDc += rr.totals.dc || 0; prosOk = true; } } catch (e) {}
+  }
+  const head = wantC ? wantC + ": " + aiFmt(total) + " DC (" + mo.label + ")" : mo.label + ": " + aiFmt(total) + " DC";
+  if (prosOk) lines.push("Prospect sheet ka MTD DC: " + aiFmt(prosDc) + " (Prospect page)");
+  lines.push("DC sheet se, " + mo.label + " (man days).");
+  return { head: head, lines: lines, source: "DC sheet (Sheet1) + Prospect sheet MTD DC (" + mo.label + ")", period: mo.label, centre: wantC };
+}
+/* build 316: zero-sale agents par Zero This Month page ka hi rule -
+   roster (Dashboard 'Data' tab), Status = Active, Sub_Department != TL, jis ka naam kisi TL
+   column me hai wo nahi, us month ki cell me saaf 0, us month me employed, aur ledger me
+   us agent|centre ka koi row nahi. Ambiguous/duplicate rows count nahi hote. */
+async function aiRosterZero(env, uid, monthKey, centres) {
+  let values = null;
+  try { const t = await nativeDashboard(env, uid); const j = JSON.parse(t); values = j && j.v ? j.v.values : null; } catch (e) { values = null; }
+  if (!Array.isArray(values) || values.length < 2) return null;
+  const H = (values[0] || []).map(function (x) { return String(x === undefined || x === null ? "" : x).trim(); });
+  const lo = H.map(function (x) { return x.toLowerCase(); });
+  const ix = function (names) { for (let i = 0; i < names.length; i++) { const j = lo.indexOf(names[i]); if (j >= 0) return j; } return -1; };
+  const iN = ix(["agent name", "agent"]), iC = ix(["center name", "center"]), iL = ix(["tl names", "tl name", "tl", "team leader"]);
+  const iS = ix(["status"]), iSD = ix(["sub_department", "sub department", "subdepartment"]), iD = ix(["dof", "joining date", "date of joining"]), iX = ix(["exit date"]);
+  const mCol = H.indexOf(String(monthKey || "").replace(" ", "-"));
+  if (iN < 0 || iC < 0 || iS < 0 || mCol < 0) return null;
+  const cell = function (r, i) { return (i >= 0 && i < r.length) ? String(r[i] === undefined || r[i] === null ? "" : r[i]).trim() : ""; };
+  const numv = function (x) { const v = String(x === undefined || x === null ? "" : x).trim(); if (v === "") return null; if (v === "-") return 0; const n = Number(v.replace(/,/g, "")); return isFinite(n) ? n : null; };
+  const mm = /^([A-Za-z]{3})\s+(\d{4})$/.exec(String(monthKey || ""));
+  let mStart = null, mEnd = null;
+  if (mm) {
+    const mi = AI_MON3.indexOf(mm[1].slice(0, 1).toUpperCase() + mm[1].slice(1, 3).toLowerCase());
+    if (mi >= 0) { mStart = Date.UTC(Number(mm[2]), mi, 1); mEnd = Date.UTC(Number(mm[2]), mi + 1, 0, 23, 59, 59); }
+  }
+  const rows = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r] || [];
+    const nm = cell(row, iN), cn = cell(row, iC);
+    if (!nm || !cn) continue;
+    rows.push({ name: nm, center: aiCentreName(cn), tl: cell(row, iL), status: cell(row, iS), sub: cell(row, iSD), dof: serDate(cell(row, iD)), exit: serDate(cell(row, iX)), v: numv(row[mCol]) });
+  }
+  const tlNames = {};
+  rows.forEach(function (a) { const t = String(a.tl || "").trim().toLowerCase(); if (t) tlNames[t] = 1; });
+  const roster = rows.filter(function (a) {
+    if (a.sub && /^\s*tl\s*$/i.test(a.sub)) return false;
+    if (tlNames[String(a.name || "").trim().toLowerCase()]) return false;
+    return true;
+  });
+  let led = [];
+  try { led = await ledgerRows(env, false); } catch (e) { led = []; }
+  const have = {};
+  for (let i = 0; i < led.length; i++) {
+    const q = String(led[i] || "").split("|");
+    if (q[1] !== monthKey) continue;
+    const off = aiCentreName(q[10]);
+    if (!off) continue;
+    have[String(q[2] || "").trim().toLowerCase() + "|" + off.toLowerCase()] = 1;
+  }
+  const dup = {};
+  roster.forEach(function (a) { const k = a.name.trim().toLowerCase() + "|" + a.center.toLowerCase(); dup[k] = (dup[k] || 0) + 1; });
+  const byCentre = {}, names = [];
+  let count = 0;
+  roster.forEach(function (a) {
+    if (String(a.status || "").toLowerCase() !== "active") return;
+    if (centres && centres.indexOf(a.center) < 0) return;
+    if (a.v !== 0) return;
+    const k = a.name.trim().toLowerCase() + "|" + a.center.toLowerCase();
+    if (dup[k] > 1) return;
+    if (have[k]) return;
+    if (mStart !== null && a.dof && a.dof.getTime() > mEnd) return;
+    if (mStart !== null && a.exit && a.exit.getTime() < mStart) return;
+    count++; byCentre[a.center] = (byCentre[a.center] || 0) + 1; names.push(a.name + " (" + a.center + ")");
+  });
+  return { count: count, byCentre: byCentre, names: names };
+}
+
 /* --- tools: each returns {head, lines, source, period} or throws --- */
-async function aiToolRun(env, sc, name, a) {
+async function aiToolRun(env, sc, name, a, uid) {
   const allowed = sc.centres;
   let mo = aiYmToObj(a && a.month);
   const wantC = String((a && a.centre) || "").trim();
@@ -6751,10 +6864,10 @@ async function aiToolRun(env, sc, name, a) {
       if (centres.length > 1) lines.push(c + ": " + S2 + " sale / " + aiFmt(L) + " lead");
     }
     if (name === "getLeads") return aiAnswerObj((wantC ? wantC + ": " : mo.label + ": ") + aiFmt(leads) + " lead", lines, "Lead Report sheet (" + mo.label + ")", mo.label, wantC);
-    const pc = aiPct(sales, leads);
+    const pc = aiPct2(sales, leads);
     return aiAnswerObj((wantC ? wantC + " ka conversion " : "Conversion " + mo.label + ": ") + (pc === null ? "-" : pc + "%"), lines.concat([sales + " sale / " + aiFmt(leads) + " lead"]), "Sales Report tab + Lead Report sheet (" + mo.label + ")", mo.label, wantC);
   }
-  if (name === "getProspect" || name === "getGap") {
+  if (name === "getProspect" || name === "getProspectGap" || name === "getGap") {
     let com = 0, paid = 0, sale = 0; const lines = [];
     const cm3 = byCenter[mo.key] || {};
     for (let i = 0; i < centres.length; i++) {
@@ -6770,6 +6883,11 @@ async function aiToolRun(env, sc, name, a) {
     lines.push("Gap " + aiFmt(paid - sale) + " paid vs sale.");
     return aiAnswerObj((wantC ? wantC : "Sab centres") + ": committed " + aiFmt(com) + " vs paid " + aiFmt(paid) + ", sale " + aiFmt(sale), lines, "Prospect sheet + Sales Report tab (" + mo.label + ")", mo.label, wantC);
   }
+  if (name === "getDc") {
+    const dres = await aiDcAnswer(env, mo, centres, wantC);
+    if (!dres) return aiAnswerObj("Data nahi hai: " + mo.label + " ka DC sheet se nahi aaya.", [], "DC sheet", mo.label, wantC);
+    return aiAnswerObj(dres.head, dres.lines, dres.source, dres.period, wantC);
+  }
   if (name === "getTopAgents" || name === "getZeroAgents") {
     const ag = byAgentOf(led, mo.key);
     if (name === "getTopAgents") {
@@ -6778,13 +6896,13 @@ async function aiToolRun(env, sc, name, a) {
       if (!names.length) return aiAnswerObj("Data nahi hai: " + mo.label + " ka agent-wise sale nahi mila.", [], "Sales Report tab", mo.label, wantC);
       return aiAnswerObj("Top " + names.length + " (" + mo.label + ")", names.map(function (nm, i) { return (i + 1) + ". " + nm + " - " + aiFmt(ag[nm]) + " sale"; }), "Sales Report tab, agent column (" + mo.label + ")", mo.label, wantC);
     }
-    /* zero agents: target hai, sale 0 */
-    const rows = [];
-    for (let i = 0; i < centres.length; i++) {
-      try { const rr = await nativeAgentFunnelPros(env, { centre: centres[i] }); (rr && rr.pros ? rr.pros : []).forEach(function (r) { if (r && (r[4] || 0) > 0 && !(ag[r[1]] || 0)) rows.push({ c: centres[i], n: r[1], t: r[4] }); }); } catch (e) {}
-    }
-    if (!rows.length) return aiAnswerObj("Data nahi hai: zero-sale agent list nahi mili.", [], "Prospect sheet + Sales Report tab", mo.label, wantC);
-    return aiAnswerObj(rows.length + " agents target par hain par sale 0 (" + mo.label + ")", rows.slice(0, 8).map(function (r) { return r.n + " (" + r.c + ", target " + r.t + ")"; }), "Prospect sheet (target) + Sales Report tab (" + mo.label + ")", mo.label, wantC);
+    /* build 316: Zero This Month page ka rule (roster + ledger), target wala purana guess nahi */
+    const rz = await aiRosterZero(env, uid, mo.key, centres);
+    if (!rz) return aiAnswerObj("Data nahi hai: roster se zero-sale list nahi ban payi.", [], "Dashboard 'Data' tab + Sales Report tab", mo.label, wantC);
+    const zlines = [];
+    for (let i = 0; i < centres.length; i++) { const c = centres[i]; zlines.push(c + ": " + aiFmt(rz.byCentre[c] || 0)); }
+    if (rz.names.length) zlines.push("Jaise: " + rz.names.slice(0, 6).join(", "));
+    return aiAnswerObj(rz.count + " agents active hain par sale 0 (" + mo.label + ")", zlines, "Dashboard 'Data' tab (roster) + Sales Report tab (" + mo.label + ")", mo.label, wantC);
   }
   if (name === "getDaySales") {
     const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((a && a.date) || ""));
@@ -6880,7 +6998,7 @@ async function aiAnswer(env, uid, q, lang) {
       const args2 = Object.assign({}, plan.args || {});
       if (!qAskedMonth) { delete args2.month; }
       if (args2.centre && sc.centres.indexOf(String(args2.centre)) < 0) args2.centre = "";
-      const out = await aiToolRun(env, sc, String(plan.tool), args2);
+      const out = await aiToolRun(env, sc, String(plan.tool), args2, uid);
       if (out && out.ok) {
         out.v.path = "llm"; out.v.tool = plan.tool;
         try { const why = await aiWhyLine(env, String(q || ""), String(plan.tool), out.v, lang); if (why) out.v.why = why; } catch (e) {}
