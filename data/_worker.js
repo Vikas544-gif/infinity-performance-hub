@@ -2813,18 +2813,31 @@ async function revokeSession(env, tok) {
     const p = String(tok).split(".");
     if (p.length !== 4) return false;
     const exp = Number(p[2]) || 0;
-    const left = Math.min(Math.max(60, Math.floor((exp - Date.now()) / 1000)), 2 * 86400);
+    const left = Math.min(Math.max(60, Math.floor((exp - Date.now()) / 1000)), 86400);
     const k = await revMark(env, tok);
     if (!k) return false;
-    await cPut(k, "1", left);
-    return true;
+    /* KV is the source of truth: the Cache API marker alone was not visible to the next
+       request (tested live on 1 Jan - the token still worked a second after signOut).
+       Logout is rare, so the write budget is safe. TTL = the token's own remaining life. */
+    let okKv = false;
+    try {
+      await env.KV.put("rev:" + String(k).replace("rev/", ""), "1", { expirationTtl: left });
+      okKv = true;
+    } catch (e) {
+      /* fail OPEN for logout, never for access: warn and keep going */
+      try { await errPush(env, { t: new Date().toISOString(), fn: "signOut", route: "/api/rpc", msg: "revoke KV write failed: " + String((e && e.message) || e).slice(0, 120) }); } catch (e2) {}
+    }
+    try { await cPut(k, "1", left); } catch (e) {}
+    return okKv;
   } catch (e) { return false; }
 }
 async function isRevoked(env, tok) {
   try {
     const k = await revMark(env, tok);
     if (!k) return false;
-    return !!(await cGet(k));
+    try { if (await cGet(k)) return true; } catch (e) {}
+    try { if (await env.KV.get("rev:" + String(k).replace("rev/", ""))) return true; } catch (e) {}
+    return false;
   } catch (e) { return false; }
 }
 async function readSession(env, tok) {
