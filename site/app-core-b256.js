@@ -4665,27 +4665,7 @@ var BUILD="139";
    }).withFailureHandler(function(){AGW.busy=0}).getTenureWise();
   }catch(e){AGW.busy=0}
  }
- /* build 313d: the expensive part of this page is the ledger aggregation, not the DOM
-    (measured: 731 ms long task, all before any row exists). The finished table is cached
-    against a signature of the inputs, so coming back to the page is instant; a refreshed
-    ledger changes the signature and the cache rebuilds itself. */
- var AGWC={sig:'',html:''};
- function agwSig(){
-  var TW=window.__agwTW||{},LED=window.__agwLED||[];
-  var mid=LED.length?((LED[Math.floor(LED.length/2)]||[])[1]||''):'';
-  return [(TW.rows||[]).length,(TW.roster||[]).length,LED.length,(LED[0]&&LED[0][1])||'',mid,(LED.length&&LED[LED.length-1]&&LED[LED.length-1][1])||''].join('|');
- }
- function agwBindQ(){
-  var q=document.getElementById('agwq');
-  if(q)q.oninput=function(){var v=String(this.value||'').toLowerCase();document.querySelectorAll('#agwm tbody tr').forEach(function(tr){tr.style.display=(tr.getAttribute('data-ag')||'').indexOf(v)>=0?'':'none'})};
- }
  function build(host){
-  var sig0=agwSig();
-  if(AGWC.sig&&AGWC.sig===sig0&&AGWC.pre!=null){
-   var old0=document.getElementById('agwm');if(old0)old0.remove();
-   agwEmit(host,AGWC.pre,AGWC.RH,AGWC.tail,AGWC.unRow);
-   return;
-  }
   var old=document.getElementById('agwm');if(old)old.remove();
   var TW=window.__agwTW||{rows:[],roster:[]},LED=window.__agwLED||[];
   var ros={};
@@ -4766,12 +4746,6 @@ var BUILD="139";
   }
   var tail='</tbody></table></div><p class="note">Source: Sales Report ledger. Cell = us agent ki us month ki sale; tenure tab ki row na ho to roster naam-match se lagti hai. N/A = us month koi data nahi; 0 = row hai par sale zero (laal). AVG SINCE DOJ = pehle data wale month se Dec-2026 tak ka average (roster me joining date nahi hai). TL tag wale naam team leaders hain - unki sale totals me hai par headcount me nahi; QA tag Neha Pillay (ab QA, pehle agent) ki purani agent sale hai.</p></div>';
   var FIRST=40,CHUNK=150,CLOSE='</tbody></table></div>';
-  agwEmit(host,h,RH,tail,unRow);
-  AGWC.sig=sig0;AGWC.pre=h;AGWC.RH=RH;AGWC.tail=tail;AGWC.unRow=unRow;
- }
- /* one insertion path for both cases: the first 40 rows paint now, the rest follow in chunks */
- function agwEmit(host,h,RH,tail,unRow){
-  var FIRST=40,CHUNK=150,CLOSE='</tbody></table></div>';
   var cut=tail.indexOf(CLOSE);
   var note=cut>=0?tail.slice(cut+CLOSE.length):'';
   host.insertAdjacentHTML('afterbegin',h+RH.slice(0,FIRST).join('')+CLOSE+note);
@@ -4788,7 +4762,8 @@ var BUILD="139";
     setTimeout(_more,0);
    }else if(unRow){tb.insertAdjacentHTML('beforeend',unRow)}
   }
-  agwBindQ();
+  var q=document.getElementById('agwq');
+  if(q)q.oninput=function(){var v=String(this.value||'').toLowerCase();document.querySelectorAll('#agwm tbody tr').forEach(function(tr){tr.style.display=(tr.getAttribute('data-ag')||'').indexOf(v)>=0?'':'none'})};
  }
  document.addEventListener('click',function(e){
   var b=e.target&&e.target.closest?e.target.closest('button'):null;if(!b)return;
