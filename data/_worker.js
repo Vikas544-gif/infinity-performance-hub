@@ -3979,7 +3979,11 @@ async function onRequest(context) {
        and says how old it is; the order rotates every pass so no centre is always the one
        dropped. The all-centres payload is always built first, so Vikas's page stays warm. */
     const t0P = Date.now();
-    const BUDGET_MS = 22000;
+    /* build 313r: two payload builds per invocation at most. The all-centres payload already
+       rebuilds the oldest centre itself, so rotating one extra centre per pass keeps every
+       centre fresh without the CPU/subrequest bill that produced 1102. */
+    const BUDGET_MS = 12000, MAX_BUILDS = 2;
+    let buildsP = 0;
     const ALLC = ["Malad", "Navi Mumbai", "Pune", "Thane"];
     let curP = 0;
     try { const rr = await caches.default.match(PROS_ROT_KEY); if (rr) curP = (Number(await rr.text()) || 0) % ALLC.length; } catch (e) {}
@@ -3988,8 +3992,9 @@ async function onRequest(context) {
     let stopP = false;
     for (let pi = 0; pi < orderP.length; pi++) {
       const wantP = orderP[pi];
-      if (!stopP && (Date.now() - t0P) > BUDGET_MS) stopP = true;
+      if (!stopP && ((Date.now() - t0P) > BUDGET_MS || buildsP >= MAX_BUILDS)) stopP = true;
       if (!stopP) {
+        buildsP++;
         try { await warmOneP(wantP); done.push((wantP || "all") + ":ok"); continue; }
         catch (e) {
           const msgP = String((e && e.message) || e);
@@ -7232,6 +7237,20 @@ async function rlCount(key) {
   return { n: n, retryAfter: 60 - (Math.floor(Date.now() / 1000) % 60) };
 }
 const ERR_KEY = "err:recent";
+/* build 313r (1 Jan, main): a worker blow-up (1102 / CPU / subrequest limit) must show up as
+   a number, not as a story. One small KV counter per IST day, bumped wherever we catch a
+   failure, read back by /health. */
+function errDayKey() { return "errcount:" + new Date(Date.now() + 19800000).toISOString().slice(0, 10); }
+async function errCountBump(env, kind) {
+  try {
+    const k = errDayKey();
+    let cur = {};
+    try { cur = JSON.parse((await env.KV.get(k)) || "{}") || {}; } catch (e) { cur = {}; }
+    cur[kind] = (cur[kind] || 0) + 1;
+    cur.last = new Date().toISOString();
+    await env.KV.put(k, JSON.stringify(cur), { expirationTtl: 8 * 24 * 3600 });
+  } catch (e) {}
+}
 async function errPush(env, row) {
   try {
     const raw = await env.KV.get(ERR_KEY);
@@ -7267,6 +7286,7 @@ export default {
             out.lastRefresh = warmAt || null;
           } catch (e) { out.cache = { error: String((e && e.message) || e).slice(0, 120) }; out.cacheWarm = false; }
           try { const arr = JSON.parse((await env.KV.get(ERR_KEY)) || "[]") || []; out.errors = { count: arr.length, last: arr[0] || null }; } catch (e) { out.errors = { count: 0, last: null }; }
+          try { out.errToday = JSON.parse((await env.KV.get(errDayKey())) || "{}") || {}; } catch (e) { out.errToday = {}; }
         }
         out.ok = kvOk && (out.cacheWarm !== false);
       } catch (e) { out.ok = false; out.error = String((e && e.message) || e).slice(0, 160); }
@@ -7313,7 +7333,19 @@ export default {
         }
       } catch (e) {
         try { await errPush(env, { t: new Date().toISOString(), fn: rpcFn, route: url.pathname, msg: String((e && e.message) || e).slice(0, 300) }); } catch (e2) {}
-        return new Response(JSON.stringify({ ok: false, error: "Worker error: " + String((e && e.message) || e) }), { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
+        try { await errCountBump(env, "worker"); } catch (e3) {}
+        /* build 313r: a failure on a page read never becomes an error page - the last good
+           payload goes out with x-hub-stale so the page can show its age. */
+        try {
+          if (pcKey) {
+            const hitS = await pcGet(pcKey);
+            if (hitS) {
+              const hS = Object.assign({ "content-type": "application/json", "cache-control": "no-store", "x-hub-stale": "1" }, cors());
+              return new Response(hitS, { status: 200, headers: hS });
+            }
+          }
+        } catch (e4) {}
+        return new Response(JSON.stringify({ ok: false, error: "Worker error: " + String((e && e.message) || e), stale: 1 }), { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
       }
       try {
         if (rpcFn && (SCOPED_FNS[rpcFn] || rpcFn === "getProspectAll" || rpcFn === "getProspectData") && rpcTok) {
