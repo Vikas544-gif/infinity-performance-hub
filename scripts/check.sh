@@ -59,6 +59,27 @@ for f in $WORKERS; do
   done
 done
 
+# ---------- 2c. site JS bundles (app-core etc.) ----------
+# app-core-b256.js is the biggest file in the repo: a typo there breaks every page.
+for f in "$ROOT"/site/*.js; do
+  [ -e "$f" ] || continue
+  base="$(basename "$f")"
+  [ "$base" = "hub-ai.js" ] && continue   # checked in section 3
+  [ "$base" = "_worker.js" ] && continue  # edge worker, checked in section 1
+  tmp="$(mktemp /tmp/chk.XXXXXX.js)"
+  cp "$f" "$tmp"
+  if out=$(node --check "$tmp" 2>&1); then
+    say "OK   syntax  site/$base"
+  else
+    fail "syntax error in site/$base: $(printf '%s' "$out" | head -2 | tr '\n' ' ')"
+  fi
+  rm -f "$tmp"
+  case "$base" in
+    xlsx.full.min.js|chart.umd.min.js) ;;   # vendor bundles, loaded on demand
+    *) grep -q "$base" "$ROOT/site/index.html" 2>/dev/null || fail "site/index.html does not load site/$base" ;;
+  esac
+done
+
 # ---------- 3. the Ask AI page file ----------
 AI="$ROOT/site/hub-ai.js"
 if [ -f "$AI" ]; then
