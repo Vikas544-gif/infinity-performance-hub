@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><link rel="preload" as="script" href="/app-core-b256.js?v=312y"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
+<head><link rel="preload" as="script" href="/app-core-b256.js?v=312z"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
 <script>/* google.script.run adapter -> POST /api/rpc */
 (function(){
 var m=location.hash.match(/[#&]t=([^&]+)/);if(m){window.TICKET=m[1];history.replaceState(null,"",location.pathname)}
@@ -248,9 +248,22 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
  window.GSR=function(){var st={};var o=new Proxy({},{get:function(_,n){if(n==='withSuccessHandler')return function(x){st.s=x;return o};if(n==='withFailureHandler')return function(x){st.f=x;return o};if(n==='withUserObject')return function(x){st.u=x;return o};return function(){run(n,Array.prototype.slice.call(arguments),st.s,st.f,st.u)}}});return o};
  function gm(t){document.getElementById('gatemsg').textContent=t}
  function done(tok){TOK=tok;try{sessionStorage.setItem('ap.tok',tok)}catch(e){}
-  R.withSuccessHandler(function(me){ME=me;try{var _pu=localStorage.getItem('apUser')||'';if(_pu!==String(me&&me.email||''))hubPurgeUserData(me&&me.email||'')}catch(e){};var g=document.getElementById('gate');if(g)g.remove();/* build 257: the pending calls and afterAuth run in their own try/catch. A throw in here used to bubble into the RPC layer's catch, which retried getMe and then cleared ap.tok - a page bug looked like a dead session and a TL login could never get in. */try{PEND.splice(0).forEach(function(x){try{x()}catch(_p){try{console.error('[hub] pending call threw:',(_p&&_p.message)||_p)}catch(_e1){}}})}catch(_p2){};try{if(window.afterAuth)window.afterAuth(me)}catch(_a){try{console.error('[hub] afterAuth threw:',(_a&&_a.message)||_a)}catch(_e3){}};/* 17 Dec: the 20s prefetch of prospect/lead/funnel was removed - it made 6 extra RPCs (and KV reads) on every page load; pages fetch their own data when opened */
+  R.withSuccessHandler(function(me){try{sessionStorage.removeItem('gmRetry')}catch(x){}ME=me;try{var _pu=localStorage.getItem('apUser')||'';if(_pu!==String(me&&me.email||''))hubPurgeUserData(me&&me.email||'')}catch(e){};var g=document.getElementById('gate');if(g)g.remove();/* build 257: the pending calls and afterAuth run in their own try/catch. A throw in here used to bubble into the RPC layer's catch, which retried getMe and then cleared ap.tok - a page bug looked like a dead session and a TL login could never get in. */try{PEND.splice(0).forEach(function(x){try{x()}catch(_p){try{console.error('[hub] pending call threw:',(_p&&_p.message)||_p)}catch(_e1){}}})}catch(_p2){};try{if(window.afterAuth)window.afterAuth(me)}catch(_a){try{console.error('[hub] afterAuth threw:',(_a&&_a.message)||_a)}catch(_e3){}};/* 17 Dec: the 20s prefetch of prospect/lead/funnel was removed - it made 6 extra RPCs (and KV reads) on every page load; pages fetch their own data when opened */
 /* 17 Dec: funnel prefetch removed too (same reason) */
-}).withFailureHandler(function(e){TOK=null;try{sessionStorage.removeItem('ap.tok')}catch(x){}gm(/Someone else/.test((e&&e.message)||'')?'Someone else is logged in with this ID. Please sign in again.':'Session ended or no access. Please sign in again.');var _g=document.getElementById('gate');if(_g)_g.style.display='flex';var _gf=document.getElementById('gform');if(_gf)_gf.style.display='flex';if(window.__showForm)window.__showForm()}).getMe(tok)}
+}).withFailureHandler(function(e){var _m=String((e&&e.message)||e||'');
+  /* build 312z (1 Jan 16:06): a timeout, a 429 or a network blip used to end the session -
+     Vikas was thrown out mid-use. Only a real access denial clears the token now; anything
+     else retries twice (page reload keeps ap.tok) and then says so without logging out. */
+  if(!(e&&e.hubAccess)&&!/no access|session has ended|not signed in|invalid session|someone else/i.test(_m)){
+   var _n=0;try{_n=+(sessionStorage.getItem('gmRetry')||0)}catch(x){}
+   if(_n<2){try{sessionStorage.setItem('gmRetry',String(_n+1))}catch(x){}gm('Server busy - trying again…');setTimeout(function(){try{location.reload()}catch(x){}},2500);return}
+   gm('Server busy right now. Sign in again to retry.');
+   var _g2=document.getElementById('gate');if(_g2)_g2.style.display='flex';
+   var _gf2=document.getElementById('gform');if(_gf2)_gf2.style.display='flex';
+   return;
+  }
+  try{sessionStorage.removeItem('gmRetry')}catch(x){}
+  TOK=null;try{sessionStorage.removeItem('ap.tok')}catch(x){}gm(/Someone else/.test(_m)?'Someone else is logged in with this ID. Please sign in again.':'Session ended or no access. Please sign in again.');var _g=document.getElementById('gate');if(_g)_g.style.display='flex';var _gf=document.getElementById('gform');if(_gf)_gf.style.display='flex';if(window.__showForm)window.__showForm()}).getMe(tok)}
  window.gateStart=async function(){
   var t=null;try{t=sessionStorage.getItem('ap.tok')}catch(e){}
   var setup=/[#&]setup\b/.test(location.hash);
@@ -292,7 +305,7 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
 </div>
 </main>
 <script src="/hubfast.js?v=3"></script>
-<script src="/app-core-b256.js?v=312y"></script>
+<script src="/app-core-b256.js?v=312z"></script>
 <style>#acp table{table-layout:fixed;width:100%}#acp th:nth-child(1),#acp td:nth-child(1){width:24%}#acp th:nth-child(2),#acp td:nth-child(2){width:14%}#acp th:nth-child(4),#acp td:nth-child(4){width:9%}#acp th:nth-child(5),#acp td:nth-child(5){width:12%}#acp td,#acp th{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left!important;position:static}#acp td:nth-child(5) button{display:block;margin:0 0 4px 0;width:100%}</style>
 <style>
 /* ===== Access Control — premium panel (31 Dec) ===== */
