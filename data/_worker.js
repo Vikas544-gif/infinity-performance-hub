@@ -1116,6 +1116,8 @@ const NATIVE_REFRESH_MS = 60 * 1000; // dashboard mirror: refresh in the backgro
 const SNAP_TTL_S = 14 * 24 * 3600;
 
 const NO_CACHE = new Set(["login", "setupOwner", "logout", "getMe"]);
+/* build 313s: writes and diagnostics never become a last-good copy */
+const NO_LG = new Set(["login", "setupOwner", "logout", "getMe", "saveUpload", "saveEstimate", "saveDashboardTarget", "saveDashboardTargetsBulk", "saveLeadConfig", "saveLeadSource", "saveProspectSource", "saveRunConfig", "saveRunRateConfig", "saveMccData", "aiLogs", "cacheInfo"]);
 const WRITES = new Set([
   "saveUpload",
   "saveEstimate",
@@ -6302,6 +6304,16 @@ let waitMs = CFG_NOWAIT[fn] ? 400 : (fn === "getAttDcData" ? 900 : (age > 7 * 60
       return json({ ok: true, v: { uploads: [], rows: 0, at: null, age: null, source: "sheet-native", note: "The Dashboard Upload tab could not be read: " + String((e && e.message) || e) } }, 200);
     }
   }
+  /* build 313s: before saying "no saved copy", hand over the function's own last good
+     payload and how old it is. */
+  try {
+    const lg = await lgFnGet(fn);
+    if (lg) {
+      const ageS = Math.round((Date.now() - (lg.t || 0)) / 1000);
+      const h = Object.assign({ "content-type": "application/json", "cache-control": "no-store", "x-hub-stale": "1", "x-hub-age": String(ageS) }, cors());
+      return new Response(lg.text, { status: 200, headers: h });
+    }
+  } catch (e) {}
   return json({ ok: false, error: "The server did not answer and there is no saved copy. Press Try again." }, 504);
 }
 
@@ -6544,6 +6556,29 @@ async function pcGet(key) {
     const t = await r.text();
     return t && t.length > 40 ? t : null;
   } catch (e) { return null; }
+}
+/* build 313s (1 Jan, main): every page read must have a saved copy. A per-function
+   last-good lives in the Cache API (no KV write budget), keyed by the function name only,
+   so it survives a different login, a rate limit or a cold upstream. */
+function lgUrl(fn) { return "https://hub-lg2.internal/fn/" + encodeURIComponent(String(fn || "")); }
+async function lgFnGet(fn) {
+  try {
+    const r = await caches.default.match(new Request(lgUrl(fn)));
+    if (!r) return null;
+    const j = JSON.parse(await r.text());
+    return (j && j.text && j.text.length > 40) ? j : null;
+  } catch (e) { return null; }
+}
+async function lgFnPut(fn, text) {
+  try {
+    if (!text || text.length < 40) return;
+    if (text.indexOf('"ok":false') >= 0) return;
+    const cur = await lgFnGet(fn);
+    if (cur && Date.now() - (cur.t || 0) < 5 * 60 * 1000) return;
+    await caches.default.put(new Request(lgUrl(fn)), new Response(JSON.stringify({ t: Date.now(), text: text }), {
+      headers: { "content-type": "application/json", "cache-control": "max-age=" + Math.round(RS_TTL_MS / 1000) }
+    }));
+  } catch (e) {}
 }
 async function pcPut(key, text) {
   try {
@@ -7280,6 +7315,10 @@ export default {
             RS_META.forEach(function (t) { if (!oldest || t < oldest) oldest = t; nR++; });
             let warmAt = "";
             try { const gW = await env.KV.get("warm:last"); if (gW && Number(gW)) warmAt = new Date(Number(gW)).toISOString(); } catch (e) {}
+            /* build 313s: the KV write can be capped, so the Cache API marker counts too */
+            if (!warmAt) {
+              try { const wRec = await pcGet("pc:" + RS_BUILD + ":warm:last"); if (wRec) { const wj = JSON.parse(wRec); if (wj && wj.t) warmAt = new Date(wj.t).toISOString(); } } catch (e) {}
+            }
             const ageMs = warmAt ? (Date.now() - Date.parse(warmAt)) : null;
             out.cache = { ranges: nR, ttlMin: Math.round(RS_TTL_MS / 60000), oldest: oldest ? new Date(oldest).toISOString() : null, warmAt: warmAt || null };
             out.cacheWarm = ageMs !== null && ageMs < RS_TTL_MS;
@@ -7329,6 +7368,13 @@ export default {
           try {
             const txtPc = await resp.clone().text();
             if (txtPc && txtPc.length > 200 && txtPc.indexOf('"ok":false') < 0) pcPut(pcKey, txtPc);
+          } catch (e) {}
+        }
+        /* build 313s: keep a per-function last-good so a later failure never ends in
+           "there is no saved copy" - even for another login or another centre. */
+        if (rpcFn && !NO_LG.has(rpcFn)) {
+          try {
+            ctx.waitUntil(resp.clone().text().then(function (t) { return lgFnPut(rpcFn, t); }).catch(function () {}));
           } catch (e) {}
         }
       } catch (e) {
