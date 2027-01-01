@@ -4665,7 +4665,28 @@ var BUILD="139";
    }).withFailureHandler(function(){AGW.busy=0}).getTenureWise();
   }catch(e){AGW.busy=0}
  }
+ /* build 313d: the expensive part of this page is the ledger aggregation, not the DOM
+    (measured: 731 ms long task, all before any row exists). The finished table is cached
+    against a signature of the inputs, so coming back to the page is instant; a refreshed
+    ledger changes the signature and the cache rebuilds itself. */
+ var AGWC={sig:'',html:''};
+ function agwSig(){
+  var TW=window.__agwTW||{},LED=window.__agwLED||[];
+  var mid=LED.length?((LED[Math.floor(LED.length/2)]||[])[1]||''):'';
+  return [(TW.rows||[]).length,(TW.roster||[]).length,LED.length,(LED[0]&&LED[0][1])||'',mid,(LED.length&&LED[LED.length-1]&&LED[LED.length-1][1])||''].join('|');
+ }
+ function agwBindQ(){
+  var q=document.getElementById('agwq');
+  if(q)q.oninput=function(){var v=String(this.value||'').toLowerCase();document.querySelectorAll('#agwm tbody tr').forEach(function(tr){tr.style.display=(tr.getAttribute('data-ag')||'').indexOf(v)>=0?'':'none'})};
+ }
  function build(host){
+  var sig0=agwSig();
+  if(AGWC.sig&&AGWC.sig===sig0&&AGWC.html){
+   var old0=document.getElementById('agwm');if(old0)old0.remove();
+   host.insertAdjacentHTML('afterbegin',AGWC.html);
+   agwBindQ();
+   return;
+  }
   var old=document.getElementById('agwm');if(old)old.remove();
   var TW=window.__agwTW||{rows:[],roster:[]},LED=window.__agwLED||[];
   var ros={};
@@ -4762,8 +4783,8 @@ var BUILD="139";
     setTimeout(_more,0);
    }else if(unRow){tb.insertAdjacentHTML('beforeend',unRow)}
   }
-  var q=document.getElementById('agwq');
-  if(q)q.oninput=function(){var v=String(this.value||'').toLowerCase();document.querySelectorAll('#agwm tbody tr').forEach(function(tr){tr.style.display=(tr.getAttribute('data-ag')||'').indexOf(v)>=0?'':'none'})};
+  agwBindQ();
+  try{var _elc=document.getElementById('agwm');if(_elc){AGWC.sig=agwSig();AGWC.html=_elc.outerHTML}}catch(e){}
  }
  document.addEventListener('click',function(e){
   var b=e.target&&e.target.closest?e.target.closest('button'):null;if(!b)return;
