@@ -5928,6 +5928,23 @@ async function onRequest(context) {
 
   // build 195: the old hub is stopped, so the Lead Report's two reads get a native
   // builder here (same sheet readers the lead rows and the sales file already use).
+  /* build 313 (1 Jan 16:13): getLeadConfig was still proxied to the old worker host, which no
+     longer answers /api/rpc - every Lead Report / AGT open paid a ~4.4 s failure and then got a
+     29 Dec copy. The config only gates the edit button and names the months, and we already read
+     the lead sheet natively, so build it from that. */
+  if (fn === "getLeadConfig") {
+    try {
+      const natC = await nativeLeadPayload(context.env);
+      const moC = natC && natC.month ? [String(natC.month)] : [];
+      const atC = (natC && natC.srcAt) || new Date().toISOString();
+      return json({ ok: true, v: {
+        allowed: true, canEdit: true,
+        months: moC.map(function (m) { return { month: m, seed: false, updatedAt: "" }; }),
+        cfg: { chat360: "Chat360", apptAgents: null },
+        readAt: atC, srcAt: atC, stale: false, native: 1
+      } }, 200);
+    } catch (e) {}
+  }
   if ((fn === "getLeadData" || fn === "getLeadSales") && context.env.NATIVE_LEAD !== "0") {
     try {
       const LK = "leadrep-" + uid + "-" + (await sha(JSON.stringify(args.slice(1) || []))).slice(0, 12);
