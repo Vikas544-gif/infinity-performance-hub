@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><link rel="preload" as="script" href="/app-core-b256.js?v=312k"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
+<head><link rel="preload" as="script" href="/app-core-b256.js?v=312n"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
 <script>/* google.script.run adapter -> POST /api/rpc */
 (function(){
 var m=location.hash.match(/[#&]t=([^&]+)/);if(m){window.TICKET=m[1];history.replaceState(null,"",location.pathname)}
@@ -18,7 +18,8 @@ window.hubRpcFailure=function(fn,j,quiet){
   if(!quiet&&access&&document.body){
     if(fn==="getDashboardData"||fn==="getMe"){
       var wt=document.getElementById("wlT"),wp=document.getElementById("wlP"),wb=document.getElementById("wlB");
-      if(wt)wt.textContent="Data could not be loaded";if(wp)wp.textContent=msg;if(wb)wb.hidden=true;
+      var ws=document.getElementById("wlSk");if(ws)ws.innerHTML="";
+      if(wt){wt.style.display="";wt.textContent="Data could not be loaded"}if(wp){wp.style.display="";wp.textContent=msg}if(wb)wb.hidden=true;
     }
     var d=document.getElementById("hubSession");
     if(!d){d=document.createElement("div");d.id="hubSession";d.setAttribute("role","alert");d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99999;background:#991b1b;color:white;padding:12px 16px;font:14px system-ui;display:flex;gap:12px;align-items:center;justify-content:center";document.body.appendChild(d)}
@@ -155,7 +156,16 @@ main{padding:28px 20px 48px}.app{gap:24px}.side{width:215px}.side h1{font-size:1
 #s5 .ch,#s6 .ch,#mcc .ch{position:relative;overflow:hidden}
 #s5 .ch>canvas,#s6 .ch>canvas,#mcc .ch>canvas{display:block!important;max-height:100%!important}
 </style>
-</head>
+<style id="skCss">/* build 312n: grey shimmer placeholders - koi "Loading"/"reading"/"0" text nahi */
+.skc{display:flex;flex-direction:column;gap:10px;padding:4px 0}
+.sk{display:block;border-radius:8px;height:14px;background:linear-gradient(90deg,#e8ecf2 25%,#f6f8fb 37%,#e8ecf2 63%);background-size:400% 100%;animation:skm 1.25s ease-in-out infinite}
+.sk.t{height:30px;width:34%;border-radius:10px;margin-bottom:4px}
+.skg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.sk.skt{height:84px;border-radius:14px}
+.sk.skr{height:16px}
+@media(max-width:820px){.skg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.sk{animation:none}}
+</style></head>
 <body><style id="gatecss">#gate{position:fixed;inset:0;z-index:99999;background:#0f1722;color:#e8eef7;display:flex;align-items:center;justify-content:center;font:15px system-ui,sans-serif}#gate .bx{max-width:380px;padding:28px;border-radius:14px;background:#17212f;box-shadow:0 8px 30px #0008;text-align:center}#gate button{margin-top:16px;padding:10px 18px;border-radius:9px;border:0;background:#3b82f6;color:#fff;font-size:15px;cursor:pointer}#gate p{margin:6px 0;color:#b8c4d6}
 #acbtn{margin-top:10px;width:100%}#acp{position:fixed;inset:0;z-index:9000;background:#000a;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:24px;box-sizing:border-box}#acp .pn{background:var(--card,#fff);color:var(--tx,#111);border-radius:12px;max-width:980px;width:100%;padding:18px 20px;box-shadow:0 10px 40px #0006;font:14px system-ui,sans-serif}#acp h2{margin:0 0 4px}#acp td:first-child{word-break:break-all;min-width:140px}#acp .pn{box-sizing:border-box}@media(max-width:760px){#acp{padding:8px}#acp .pn{padding:12px}#acp th:nth-child(4),#acp td:nth-child(4){display:none}}#acp table{width:100%;border-collapse:collapse;margin:10px 0}#acp th,#acp td.em{word-break:break-all}#acp td{border-bottom:1px solid #8884;padding:6px 8px;text-align:left;vertical-align:top;font-size:13px}#acp input[type=checkbox]{width:16px!important;height:16px!important;min-width:0!important;padding:0!important;margin:0 6px 0 0!important;vertical-align:middle;appearance:auto!important;-webkit-appearance:checkbox!important;display:inline-block!important}#acp label{display:inline-block;font-size:13px}#acp .chip{display:inline-block;margin:2px 10px 2px 0;white-space:normal;max-width:100%}#acp input[type=email]{width:100%;padding:7px;box-sizing:border-box}#acp .row{display:flex;gap:18px;flex-wrap:wrap;margin:8px 0}#acp .col{flex:1 1 260px;min-width:0}#acp .col label{display:block}#acp #accen label{display:inline-block}#acp .msg{margin:8px 0;font-weight:600}#acp .warnbx{background:#fff3cd;color:#5a4500;padding:8px 10px;border-radius:8px;margin:8px 0;font-size:13px}#acp button{padding:7px 12px;border-radius:8px;border:1px solid #8886;background:transparent;color:inherit;cursor:pointer}#acp button.pri{background:#3b82f6;color:#fff;border-color:#3b82f6}.lgo{background:#fff;border-radius:14px;padding:9px 10px 7px;margin:0 0 12px;box-shadow:0 2px 10px rgba(0,0,0,.2);text-align:center}.lgo img{display:block;width:100%;max-width:230px;height:auto;margin:0 auto}
 html.dk :is(#pros,#lrp,#lrov){--ink:#172033;--mute:#667085;--card:#fff;--surface:#fff;--line:#e1e6f0;--inp:#fff;--th:#eaf0fb;--g:#16a34a;--r:#dc2626;--a1:#2563eb;--a2:#7c3aed;--a3:#ec4899;--zb:rgba(100,116,139,.05);--sel:rgba(0,0,0,.05);color:var(--ink)}html.dk #ovts :is(.k2,.dbtn,.dchip,.drpBtn,select,input){--ink:#172033;--mute:#667085;--card:#fff;--line:#e1e6f0;--inp:#fff;--g:#16a34a;--r:#dc2626}html.dk #ovts .k2{color:var(--ink)}html.dk td.n{color:var(--mute)!important}html.dk #lrp>:not(.cd):not(.ph):not(.sub):not(.kp):not(.tw){color:#dbe6f5!important}html.dk #pros .ph h2,html.dk #pros .ph label,html.dk #pros .ph .f,html.dk #pros>:is(.note,p,small,.m){color:#eaf2ff!important}html.dk #rrbox td{background-color:#f6f8ff!important}
@@ -276,12 +286,12 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
 <div><label for="fn">Tenure</label><select id="fn"></select></div>
 <div><label for="fs">Status</label><select id="fs"></select></div>
 </div>
-<div class="note" id="msum" style="margin:4px 0 10px"></div><div class="cd" id="welcome"><h2 id="wlT">Loading your data...</h2><p id="wlP">Reading your Google Sheet. This usually takes a few seconds. No sample figures are shown as real results.</p><button type="button" class="b" id="wlB" hidden>Try again</button><p class="note">Read-only reporting. Imports stay in this page and are cleared on reload. No data is written to Google Sheets.</p></div><div id="overviewKpis" class="kps" style="margin-bottom:14px"></div><div id="sl"></div>
+<div class="note" id="msum" style="margin:4px 0 10px"></div><div class="cd" id="welcome"><div id="wlSk"><div class="skc"><div class="sk t"></div><div class="skg"><div class="sk skt"></div><div class="sk skt"></div><div class="sk skt"></div><div class="sk skt"></div></div><div class="sk skr" style="width:94%"></div><div class="sk skr" style="width:87%"></div><div class="sk skr" style="width:80%"></div><div class="sk skr" style="width:73%"></div><div class="sk skr" style="width:66%"></div></div></div><h2 id="wlT" style="display:none"></h2><p id="wlP" style="display:none"></p><button type="button" class="b" id="wlB" hidden>Try again</button><p class="note">Read-only reporting. Imports stay in this page and are cleared on reload. No data is written to Google Sheets.</p></div><div id="overviewKpis" class="kps" style="margin-bottom:14px"></div><div id="sl"></div>
 <div id="pd" style="display:none" aria-hidden="true"><input id="upload" type="file"><textarea id="raw"></textarea><button id="load" type="button"></button><span id="msg"></span></div>
 </section>
 </div>
 </main>
-<script src="/app-core-b256.js?v=312k"></script>
+<script src="/app-core-b256.js?v=312n"></script>
 <style>#acp table{table-layout:fixed;width:100%}#acp th:nth-child(1),#acp td:nth-child(1){width:24%}#acp th:nth-child(2),#acp td:nth-child(2){width:14%}#acp th:nth-child(4),#acp td:nth-child(4){width:9%}#acp th:nth-child(5),#acp td:nth-child(5){width:12%}#acp td,#acp th{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left!important;position:static}#acp td:nth-child(5) button{display:block;margin:0 0 4px 0;width:100%}</style>
 <style>
 /* ===== Access Control — premium panel (31 Dec) ===== */
@@ -1076,7 +1086,8 @@ function sApply(){if(!root)return;[].forEach.call(root.querySelectorAll("table")
  mv.concat(fix).forEach(function(r){bd.appendChild(r)})})}
 if(root&&!root._srt){root._srt=1;root.addEventListener("click",function(e){var c=e.target.closest&&e.target.closest("th.srt");if(!c)return;var tb=c.closest("table"),k=tb.getAttribute("data-sk"),i=c.cellIndex,S=SRT[k];SRT[k]=(S&&S.c===i)?{c:i,d:-S.d}:{c:i,d:(i===0||/^(tl|agent|centre|name|team|date|source|utm)/i.test(c.textContent.trim()))?1:-1};sApply()})}
 function liteLead(mon){var my=st.liteSeq=(st.liteSeq||0)+1,dd=null,ss=null,fin=function(){if(my!==st.liteSeq||st.data||!dd||!ss)return;var cs=(dd.centres||[]).slice();cs.sort(function(a,b){var i=ORDER.indexOf(a),j=ORDER.indexOf(b);return (i<0?9:i)-(j<0?9:j)||(a<b?-1:1)});var T={n:0,r:0,s:0},rows=cs.map(function(c){var a=(dd.n||{})[c]||0,b=(dd.r||{})[c]||0,sl=(ss.sales||{})[c]||0;T.n+=a;T.r+=b;T.s+=sl;return "<tr><td class=\"l\">"+esc(c)+"</td><td>"+N(a)+"</td><td>"+N(b)+"</td><td>"+N(a+b)+"</td><td>"+N(sl)+"</td><td>"+PC(sl,a+b,3,2)+"</td></tr>"}).join("");root.innerHTML="<div class=\"ph\"><h2>\uD83D\uDCCA Lead Report</h2></div><div class=\"cd\"><table data-nogt=\"1\"><thead><tr><th class=\"l\">Centre</th><th>New Lead</th><th>Repeat Lead</th><th>Total Lead</th><th>Sales</th><th>Conv %</th></tr></thead><tbody>"+rows+"<tr class=\"tot\"><td class=\"l\">Total</td><td>"+N(T.n)+"</td><td>"+N(T.r)+"</td><td>"+N(T.n+T.r)+"</td><td>"+N(T.s)+"</td><td>"+PC(T.s,T.n+T.r,3,2)+"</td></tr></tbody></table><p class=\"note\">Loading the full report...</p></div>"};gsr.withSuccessHandler(function(d){dd=d;fin()}).withFailureHandler(function(){}).getLeadOverview({month:mon});gsr.withSuccessHandler(function(d){ss=d;fin()}).withFailureHandler(function(){}).getLeadSales({month:mon})}
- function draw(openId){DRP="r";st.drl=[];var d=st.data;if(!d){root.innerHTML='<div class="cd">'+(st.err?'<b style="color:#c0392b">'+esc(st.err)+'</b>':'Loading...')+'</div>';return}
+ function skBlock(rows){var o='<div class="skc"><div class="sk t"></div><div class="skg">';for(var i=0;i<4;i++)o+='<div class="sk skt"></div>';o+='</div>';for(var j=0;j<(rows||6);j++)o+='<div class="sk skr" style="width:'+(94-j*7)+'%"></div>';return o+'</div>'}
+function draw(openId){DRP="r";st.drl=[];var d=st.data;if(!d){root.innerHTML=st.err?'<div class="cd"><b style="color:#b91c1c">Data nahi aaya - phir try karo</b><p class="nt">'+esc(st.err)+'</p><button type="button" class="b" onclick="location.reload()">Try again</button></div>':skBlock(7);return}
  var D=d.dict,cn=["All centres"].concat(d.cNames);
  /* build 312h (1 Jan 08:55): getLeadData ka months[] khaali aa raha hai (lead settings row upstream me nahi hai),
     isliye Lead Report ka Month dropdown khaali dikhta tha. Months ab Jan 2021 se latest data month tak khud bante hain -
@@ -1136,7 +1147,7 @@ var ovReq="",MN={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,no
 function ovMonth(){var s=document.getElementById("month");if(!s)return "";var best="";[].forEach.call(s.selectedOptions||[],function(o){var m=/([A-Za-z]{3})\D*(\d{4})/.exec(o.textContent||"");if(m&&MN[m[1].toLowerCase()]){var k=m[2]+"-"+("0"+MN[m[1].toLowerCase()]).slice(-2);if(k>best)best=k}});return best}
 function ovLoad(){var rq=ovMonth();ovInfl=rq;var my=++ovSeq;ovBusy=true;var dd=null,ss=null,fl=0,fin=function(){if(my!==ovSeq)return;if(fl){ovBusy=false;ovT=Date.now();return}if(dd&&ss){dd.sales=ss.sales||{};ovBusy=false;ovd=dd;ovReq=rq;ovT=Date.now();ovPaint()}};gsr.withSuccessHandler(function(d){dd=d;fin()}).withFailureHandler(function(){fl=1;fin()}).getLeadOverview({month:rq});gsr.withSuccessHandler(function(d){ss=d;fin()}).withFailureHandler(function(){ss={sales:{}};fin()}).getLeadSales({month:rq})} function ovPaint(){var h=$("ovts");if(!h||!st.cfg||!st.cfg.allowed)return;var el=$("lrov");
  if(!el){el=document.createElement("div");el.id="lrov";h.parentNode.insertBefore(el,h.nextSibling);el.onclick=function(e){if(e.target.closest&&e.target.closest("[data-go]")){btn.click()}}}
- if(!ovd){el.innerHTML='<div class="hd"><h3>\uD83D\uDCCA Lead Report \u00B7 centre wise</h3></div><p class="nt">Loading...</p>';return}
+ if(!ovd){el.innerHTML='<div class="hd"><h3>\uD83D\uDCCA Lead Report \u00B7 centre wise</h3></div>'+skBlock(5);return}
  var rqm=ovReq;if(rqm&&ovd.month&&ovd.month!==rqm){var MNm=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],lb=function(k){return MNm[parseInt(k.slice(5),10)-1]+" "+k.slice(0,4)};el.innerHTML='<div class="hd"><h3>\uD83D\uDCCA Lead Report \u00B7 centre wise \u00B7 '+esc(lb(rqm))+'</h3><button class="go" data-go="1">Open full Lead Report \u2192</button></div><p class="nt">\u26A0\uFE0F '+esc(lb(rqm))+' ka lead sheet dashboard mein linked nahi hai, isliye is month ke lead numbers nahi dikha sakte. Lead Report page ke Settings mein us month ka sheet link add karo. Linked months: '+esc((ovd.months||[]).map(lb).join(", "))+'.</p>';return}
  var n=ovd.n||{},r=ovd.r||{},cs=(ovd.centres||[]).slice();cs.sort(function(a,b){var i=ORDER.indexOf(a),j=ORDER.indexOf(b);return (i<0?9:i)-(j<0?9:j)||(a<b?-1:1)});
  var fcv=$("fc")?$("fc").value:"";if(fcv&&cs.indexOf(fcv)>=0)cs=[fcv];var T={n:0,r:0,s:0},rows=cs.map(function(c){var a=n[c]||0,b=r[c]||0,sl=(ovd.sales||{})[c]||0;T.n+=a;T.r+=b;T.s+=sl;return '<tr data-c="'+esc(c)+'"><td class="l">'+esc(c)+'</td><td>'+N(a)+'</td><td>'+N(b)+'</td><td>'+N(a+b)+'</td><td>'+N(sl)+'</td><td>'+PC(sl,a+b,3,2)+'</td></tr>'}).join("");

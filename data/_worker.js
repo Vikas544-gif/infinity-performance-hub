@@ -6652,9 +6652,60 @@ async function aiAnswer(env, uid, q, lang) {
   return { ok: true, v: { intent: "sales", head: head, lines: out, source: aiSrcLine("sales", mo.label), period: mo.label, centre: wantC } };
 }
 
+/* build 282g (1 Jan): rlCount's definition was missing on master while the call site was there
+   (every RPC would have thrown "rlCount is not defined"), so it is restored here together with
+   the error log and the /health checks. */
+function rlHash(x) { let h = 2166136261; for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+async function rlCount(key) {
+  const bucket = Math.floor(Date.now() / 60000);
+  const u = new Request("https://hub-ratelimit.internal/" + encodeURIComponent(rlHash(key) + "-" + bucket));
+  let n = 0;
+  try { const r = await caches.default.match(u); if (r) n = Number(await r.text()) || 0; } catch (e) {}
+  n++;
+  try { await caches.default.put(new Request(u.url), new Response(String(n), { headers: { "cache-control": "max-age=180" } })); } catch (e) {}
+  return { n: n, retryAfter: 60 - (Math.floor(Date.now() / 1000) % 60) };
+}
+const ERR_KEY = "err:recent";
+async function errPush(env, row) {
+  try {
+    const raw = await env.KV.get(ERR_KEY);
+    let arr = [];
+    try { arr = JSON.parse(raw || "[]") || []; } catch (e) { arr = []; }
+    arr.unshift(row);
+    await env.KV.put(ERR_KEY, JSON.stringify(arr.slice(0, 40)));
+  } catch (e) {}
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    /* build 282g: /health - GET jo batata hai KV, cache warm, last refresh, build. */
+    if (url.pathname === "/health") {
+      const out = { ok: true, build: RS_BUILD, at: new Date().toISOString() };
+      try {
+        const tokH = url.searchParams.get("tok") || "";
+        const uidH = tokH ? await readSession(env, tokH) : null;
+        const meH = uidH ? await meFor2(env, uidH) : null;
+        let kvOk = false;
+        try { await env.KV.get("props"); kvOk = true; } catch (e) { kvOk = false; }
+        out.kv = kvOk;
+        if (meH && meH.owner) {
+          try {
+            let oldest = 0, nR = 0;
+            RS_META.forEach(function (t) { if (!oldest || t < oldest) oldest = t; nR++; });
+            let warmAt = "";
+            try { const gW = await env.KV.get("warm:last"); if (gW && Number(gW)) warmAt = new Date(Number(gW)).toISOString(); } catch (e) {}
+            const ageMs = warmAt ? (Date.now() - Date.parse(warmAt)) : null;
+            out.cache = { ranges: nR, ttlMin: Math.round(RS_TTL_MS / 60000), oldest: oldest ? new Date(oldest).toISOString() : null, warmAt: warmAt || null };
+            out.cacheWarm = ageMs !== null && ageMs < RS_TTL_MS;
+            out.lastRefresh = warmAt || null;
+          } catch (e) { out.cache = { error: String((e && e.message) || e).slice(0, 120) }; out.cacheWarm = false; }
+          try { const arr = JSON.parse((await env.KV.get(ERR_KEY)) || "[]") || []; out.errors = { count: arr.length, last: arr[0] || null }; } catch (e) { out.errors = { count: 0, last: null }; }
+        }
+        out.ok = kvOk && (out.cacheWarm !== false);
+      } catch (e) { out.ok = false; out.error = String((e && e.message) || e).slice(0, 160); }
+      return new Response(JSON.stringify(out), { status: out.ok ? 200 : 503, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
+    }
     if (url.pathname === "/api/rpc" || url.pathname.startsWith("/api/")) {
       /* build 176: cut a restricted login's payload down to its own centres, server-side */
       let rpcFn = "", rpcTok = "", rpcRest = "";
@@ -6695,6 +6746,7 @@ export default {
           } catch (e) {}
         }
       } catch (e) {
+        try { await errPush(env, { t: new Date().toISOString(), fn: rpcFn, route: url.pathname, msg: String((e && e.message) || e).slice(0, 300) }); } catch (e2) {}
         return new Response(JSON.stringify({ ok: false, error: "Worker error: " + String((e && e.message) || e) }), { status: 200, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
       }
       try {
