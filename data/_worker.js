@@ -2827,7 +2827,6 @@ async function revokeSession(env, tok) {
       /* fail OPEN for logout, never for access: warn and keep going */
       try { await errPush(env, { t: new Date().toISOString(), fn: "signOut", route: "/api/rpc", msg: "revoke KV write failed: " + String((e && e.message) || e).slice(0, 120) }); } catch (e2) {}
     }
-    try { await cPut(k, "1", left); } catch (e) {}
     return okKv;
   } catch (e) { return false; }
 }
@@ -2835,7 +2834,9 @@ async function isRevoked(env, tok) {
   try {
     const k = await revMark(env, tok);
     if (!k) return false;
-    try { if (await cGet(k)) return true; } catch (e) {}
+    /* one source of truth: KV. The Cache API marker was written too but a read from it
+       was not reliable across requests (getMe answered, getLeadData did not), so the
+       double check is gone. */
     try { if (await env.KV.get("rev:" + String(k).replace("rev/", ""))) return true; } catch (e) {}
     return false;
   } catch (e) { return false; }
