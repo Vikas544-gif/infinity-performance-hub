@@ -5459,7 +5459,16 @@ async function onRequest(context) {
 
   // build 196: owner-only "Build now" for the daily snapshot.
   if (fn === "snapBuild") {
-    if (!OWNER_ALIAS[uid]) return json({ ok: false, error: "No access." }, 200);
+    /* build 327d (2 Jan, main): the daily snapshot is a scheduled job, so it must not need a
+       human session. A warm/cron secret may run it too; the sub-calls get a short-lived
+       session minted for the owner, which is what the internal RPCs need. */
+    let _snapTok = tok, _snapOk = !!OWNER_ALIAS[uid];
+    if (!_snapOk && (warmOk(context.env, tok) || cronOk(context.env, request))) {
+      _snapOk = true;
+      try { _snapTok = await mintSession(context.env, "vikas"); } catch (e) { _snapTok = ""; }
+    }
+    if (!_snapOk) return json({ ok: false, error: "No access." }, 200);
+    if (!_snapTok) return json({ ok: false, error: "snapshot session mint failed" }, 200);
     const _self = new URL(context.request.url);
     const _url = _self.origin + "/api/rpc";
     const jobs = [["getMccData", {}], ["getAttDcData", {}], ["getLeadData", { month: "", nosales: 1 }], ["getLeadSales", { month: "" }], ["getLeadOverview", {}], ["getAgentFunnel", { part: "all" }], ["getAgentFunnel", { part: "base" }], ["getAgentFunnel", { part: "lead" }], ["getAgentFunnel", { part: "pros", centre: "Malad" }], ["getAgentFunnel", { part: "pros", centre: "Navi Mumbai" }], ["getAgentFunnel", { part: "pros", centre: "Pune" }], ["getAgentFunnel", { part: "pros", centre: "Thane" }]];
@@ -5468,13 +5477,14 @@ async function onRequest(context) {
       const f2 = job[0], a2 = job[1];
       const k2 = daySnapKey(f2, [tok, a2]);
       try {
-        const rr = await fetch(_url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fn: f2, args: [tok, Object.assign({}, a2, { __snapbuild: 1 })] }) });
+        const rr = await fetch(_url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fn: f2, args: [_snapTok, Object.assign({}, a2, { __snapbuild: 1 })] }) });
         const j2 = JSON.parse(await rr.text());
         if (!j2 || !j2.ok || !j2.v) throw new Error((j2 && (j2.error || j2.err)) || "no payload");
         await daySnapPut(context.env, k2, j2.v);
         out[k2] = { ok: true, at: new Date().toISOString() };
       } catch (e) { out[k2] = { ok: false, error: String((e && e.message) || e) }; }
     }
+    try { await context.env.KV.put("snapbuild/last", String(Date.now())); } catch (e) {}
     return json({ ok: true, v: out }, 200);
   }
 
@@ -7680,6 +7690,10 @@ export default {
         let kvOk = false;
         try { await env.KV.get("props"); kvOk = true; } catch (e) { kvOk = false; }
         out.kv = kvOk;
+        try {
+          const _sl = await env.KV.get("snapbuild/last");
+          out.snapAge = _sl ? Math.max(0, Math.round((Date.now() - Number(_sl)) / 60000)) : null;
+        } catch (e) { out.snapAge = null; }
         /* build 319 (2 Jan): every dataset's age in minutes, so one look at /health says
            which dataset is going stale. null = no copy in this colo. */
         try {
