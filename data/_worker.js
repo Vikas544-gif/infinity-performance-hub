@@ -945,7 +945,7 @@ const RSHARE = new Map();
    The cache key carries the build and the range, so a new build never serves old data and
    one range never answers for another. No D1, no copy - cache only. */
 const RS_TTL_MS = 12 * 60 * 1000;
-const RS_BUILD = "b317";
+const RS_BUILD = "b319";
 function rsHash(t) {
   let h = 5381;
   for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;

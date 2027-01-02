@@ -4829,3 +4829,35 @@ var BUILD="139";
  }
  [600,1500,3000,6000,10000].forEach(function(ms){setTimeout(restore,ms)});
 })();
+
+/* build 319 (2 Jan): a login that carries its own centre(s) sees only those centres.
+   The report filters are built from the data with an "All" option, so a centre-restricted
+   login could pick "All centres" and read company totals on the Overview tile, Sales,
+   Day-wise and the TL / Agent pages. The centre filter is pinned to the login's centres:
+   the "All" option is removed and, when there is exactly one centre, the value is forced.
+   Owner and logins without a centre list are untouched. */
+(function(){
+  function allowedCentres(){
+    try{
+      var m=window.ME; if(!m||m.owner) return null;
+      var c=m.centres;
+      if(!c||c==='all') return null;
+      if(typeof c==='string') c=[c];
+      if(!c.length) return null;
+      return c.slice();
+    }catch(e){ return null; }
+  }
+  var busy=false;
+  function pin(){
+    var a=allowedCentres(); if(!a) return;
+    var s=document.getElementById("fc"); if(!s) return;
+    var changed=false;
+    [].slice.call(s.options).forEach(function(o){
+      if(o.value && a.indexOf(o.value)<0){ o.parentNode.removeChild(o); changed=true; }
+    });
+    if(a.length===1 && s.value!==a[0]){ s.value=a[0]; changed=true; }
+    if(changed && !busy){ busy=true; try{ if(typeof render==="function") render(); }catch(e){} busy=false; }
+  }
+  setInterval(pin,800);
+  setTimeout(pin,1200);
+})();

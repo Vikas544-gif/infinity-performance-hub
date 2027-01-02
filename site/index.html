@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><link rel="preload" as="script" href="/app-core-b256.js?v=313n"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
+<head><link rel="preload" as="script" href="/app-core-b256.js?v=319"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
 <script>/* google.script.run adapter -> POST /api/rpc */
 (function(){
 var m=location.hash.match(/[#&]t=([^&]+)/);if(m){window.TICKET=m[1];history.replaceState(null,"",location.pathname)}
@@ -320,7 +320,7 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
 </div>
 </main>
 <script src="/hubfast.js?v=3"></script>
-<script src="/app-core-b256.js?v=313n"></script>
+<script src="/app-core-b256.js?v=319"></script>
 <style>#acp table{table-layout:fixed;width:100%}#acp th:nth-child(1),#acp td:nth-child(1){width:24%}#acp th:nth-child(2),#acp td:nth-child(2){width:14%}#acp th:nth-child(4),#acp td:nth-child(4){width:9%}#acp th:nth-child(5),#acp td:nth-child(5){width:12%}#acp td,#acp th{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left!important;position:static}#acp td:nth-child(5) button{display:block;margin:0 0 4px 0;width:100%}</style>
 <style>
 /* ===== Access Control — premium panel (31 Dec) ===== */
@@ -606,7 +606,11 @@ peekPaint(fn,args,s);if(fn==='getDashboardData'&&ME&&!ME.owner&&!ME.pages.some(f
   if(t.dataset.copy!==undefined){var i2=+t.dataset.copy,np2=(window.__newpw||{})[L.entries[i2].email]||'';if(np2&&navigator.clipboard){navigator.clipboard.writeText(np2);msg('Password copied for '+L.entries[i2].email)}ev.stopPropagation()}
   if(t.dataset.reset!==undefined){var i3=+t.dataset.reset,e3=L.entries[i3];if(!confirm('New password for '+e3.email+'?'))return;msg('Setting '+e3.email+' ...');setPwFor(i3,function(err){if(err)msg('Failed: '+err,1);else msg('New password ready for '+e3.email+'. Show dabayein.')});ev.stopPropagation()}
  },true);
- function clr(){if($('acedit'))$('acedit').classList.remove('on');$('acem').value='';$('acpw').value='';window.__acpc={};if($('actl'))$('actl').checked=false;if($('actlsel'))$('actlsel').value='';if($('acpw'))$('acpw').type='password';if($('acshow'))$('acshow').textContent='Show';$('acall').checked=false;$('acall').onchange&&$('acall').onchange();document.querySelectorAll('.acc,.acg').forEach(function(c){c.checked=false});if($('acgall'))$('acgall').checked=false;$('aced').checked=false}
+ function clr(){if($('acedit'))$('acedit').classList.remove('on');$('acem').value='';$('acpw').value='';window.__acpc={};if($('actl'))$('actl').checked=false;if($('actlsel'))$('actlsel').value='';if($('acpw'))$('acpw').type='password';if($('acshow'))$('acshow').textContent='Show';$('acall').checked=false;$('acall').onchange&&$('acall').onchange();document.querySelectorAll('.acc,.acg').forEach(function(c){c.checked=false});if($('acgall'))$('acgall').checked=false;$('aced').checked=false;
+ /* 2 Jan: a new centre/TL login starts with the 13 dashboard pages ticked and Estimate & Gaps OFF.
+    E&G's numbers come from the report files the owner uploads in their own browser, so a
+    restricted login only ever saw "All centres - 0 leads" there. The owner can still tick it. */
+ try{document.querySelectorAll('.acg').forEach(function(c){if(c.value!=='estimate')c.checked=true});if($('acgall'))$('acgall').checked=Array.prototype.every.call(document.querySelectorAll('.acg'),function(c){return c.checked})}catch(e){}}
  $('accl').onclick=clr;$('acx').onclick=function(){$('acp').style.display='none'};
  $('acsave').onclick=function(){var em=$('acem').value.trim();var cs=$('acall').checked?'all':Array.prototype.filter.call(document.querySelectorAll('.acc'),function(c){return c.checked}).map(function(c){return c.value});var pg=Array.prototype.filter.call(document.querySelectorAll('.acg'),function(c){return c.checked}).map(function(c){return c.value});
   if(!em){msg('Enter a user ID.',1);return}if(cs!=='all'&&!cs.length){msg('Pick at least one centre or All centres.',1);return}if(!pg.length){msg('Pick at least one page.',1);return}
