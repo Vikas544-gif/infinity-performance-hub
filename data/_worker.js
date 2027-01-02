@@ -25,11 +25,11 @@ function pemToDer(pem) {
 }
 
 let SA_TOK = { v: "", exp: 0 };
-async function accessToken(env, force) {
+async function accessToken(env, force, scope) {
   // Build 65: force skips every cache layer. SA_TOK (module memory) and the Cache
   // API copy held an expired token for up to 25 minutes, so the 401 retry kept
   // handing back the same bad token.
-  if (!force) {
+  if (!force && !scope) {
     if (SA_TOK.v && Date.now() < SA_TOK.exp) return SA_TOK.v;
     const cHitTok = await cGet("sa/token");
     if (cHitTok) { SA_TOK = { v: cHitTok, exp: Date.now() + 10 * 60 * 1000 }; return cHitTok; }
@@ -49,7 +49,7 @@ async function accessToken(env, force) {
   const claim = b64urlStr(
     JSON.stringify({
       iss: sa.client_email,
-      scope: "https://www.googleapis.com/auth/spreadsheets.readonly",
+      scope: scope || "https://www.googleapis.com/auth/spreadsheets.readonly",
       aud: sa.token_uri || "https://oauth2.googleapis.com/token",
       iat: now,
       exp: now + 3600,
@@ -75,6 +75,7 @@ async function accessToken(env, force) {
   const j = await res.json();
   if (!j.access_token) throw new Error("token: " + (j.error_description || j.error || res.status));
   const ttl = Math.max(300, (j.expires_in || 3600) - 300);
+  if (scope) return j.access_token;
   SA_TOK = { v: j.access_token, exp: Date.now() + ttl * 1000 };
   await cPut("sa/token", j.access_token, 1500); // build 23: the sheet read must not depend on a KV put
   await kvPutSafe(env, TOKEN_KEY, j.access_token, { expirationTtl: ttl });
@@ -1031,14 +1032,15 @@ async function readRangeOnce(env, spreadsheetId, range) {
 /* build 335 (2 Jan, main): the dead upstream worker used to handle saveUpload. Rows now go
    straight into the "Dashboard Upload" tab (the one Vikas authorised) with the service account. */
 async function sheetAppend(env, spreadsheetId, range, values) {
-  let tok = await accessToken(env);
+  const WSC = "https://www.googleapis.com/auth/spreadsheets";
+  let tok = await accessToken(env, false, WSC);
   const url = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spreadsheetId) +
     "/values/" + encodeURIComponent(range) + ":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS";
   let res = await gfetch(url, { method: "POST", headers: { authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ values: values }) });
   let j = await res.json();
   if (j.error && (res.status === 401 || /invalid|unauthor/i.test(String(j.error.message || "")))) {
     try { await env.KV.delete(TOKEN_KEY); } catch (e) {}
-    tok = await accessToken(env, true);
+    tok = await accessToken(env, true, WSC);
     res = await gfetch(url, { method: "POST", headers: { authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ values: values }) });
     j = await res.json();
   }
@@ -1046,7 +1048,7 @@ async function sheetAppend(env, spreadsheetId, range, values) {
   return j;
 }
 async function sheetTabId(env, spreadsheetId, title) {
-  const tok = await accessToken(env);
+  const tok = await accessToken(env, false, "https://www.googleapis.com/auth/spreadsheets");
   const url = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spreadsheetId) + "?fields=sheets.properties(title,sheetId)";
   const res = await gfetch(url, { headers: { authorization: "Bearer " + tok } });
   const j = await res.json();
@@ -5514,7 +5516,7 @@ async function onRequest(context) {
   }
   /* maintenance: delete rows of the Dashboard Upload tab by Row Key (warm/cron secret or owner) */
   if (fn === "__duDelete") {
-    const _secD = warmOk(context.env, tok) || cronOk(context.env, request) || !!OWNER_ALIAS[uid];
+    const _secD = warmOk(context.env, String(args[0] || "")) || cronOk(context.env, request) || !!OWNER_ALIAS[uid];
     if (!_secD) return json({ ok: false, error: "No access." }, 200);
     const want = String((args[1] && args[1].rowKey) || "").trim();
     if (!want) return json({ ok: false, error: "rowKey required" }, 200);
@@ -5528,7 +5530,7 @@ async function onRequest(context) {
       const reqs = idx.slice().sort(function (a, b) { return b - a; }).map(function (i) {
         return { deleteDimension: { range: { sheetId: sheetId, dimension: "ROWS", startIndex: i, endIndex: i + 1 } } };
       });
-      const t = await accessToken(context.env);
+      const t = await accessToken(context.env, false, "https://www.googleapis.com/auth/spreadsheets");
       const res = await gfetch("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(SHEET_DASH) + ":batchUpdate", { method: "POST", headers: { authorization: "Bearer " + t, "content-type": "application/json" }, body: JSON.stringify({ requests: reqs }) });
       const j = await res.json();
       if (j.error) return json({ ok: false, error: String(j.error.message || "batchUpdate failed") }, 200);
@@ -5542,7 +5544,7 @@ async function onRequest(context) {
        human session. A warm/cron secret may run it too; the sub-calls get a short-lived
        session minted for the owner, which is what the internal RPCs need. */
     let _snapTok = tok, _snapOk = !!OWNER_ALIAS[uid];
-    if (!_snapOk && (warmOk(context.env, tok) || cronOk(context.env, request))) {
+    if (!_snapOk && (warmOk(context.env, String(args[0] || "")) || cronOk(context.env, request))) {
       _snapOk = true;
       try { _snapTok = await mintSession(context.env, "vikas"); } catch (e) { _snapTok = ""; }
     }
