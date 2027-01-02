@@ -4127,14 +4127,29 @@ async function onRequest(context) {
       return json({ ok: true, v: done }, 200);
     }
     let idxP = 0;
-    try { const r0 = await caches.default.match(PROS_ROT_KEY); if (r0) idxP = (Number(await r0.text()) || 0) % UNITS.length; } catch (e) {}
-    try { await caches.default.put(PROS_ROT_KEY, new Response(String((idxP + 1) % UNITS.length))); } catch (e) {}
-    const unitP = UNITS[idxP];
+    /* build 320b: the all-centres payload is built again, but slowly - at most once every
+       30 minutes, as its own unit. It was taken out of the rotation in build 319 because
+       warming it every pass busted the subrequest cap; a cold all-centres copy then left the
+       Prospect config without centres. Attempt time is recorded either way, so a failing
+       build also waits the full 30 minutes instead of hammering the cap. */
+    let unitP = null;
+    let allDue = false;
+    try {
+      const lastAll = Number((await cGet("prosall/last")) || 0) || 0;
+      if (!lastAll || (Date.now() - lastAll) > 30 * 60 * 1000) allDue = true;
+    } catch (e) {}
+    if (allDue) { unitP = ""; }
+    else {
+      try { const r0 = await caches.default.match(PROS_ROT_KEY); if (r0) idxP = (Number(await r0.text()) || 0) % UNITS.length; } catch (e) {}
+      try { await caches.default.put(PROS_ROT_KEY, new Response(String((idxP + 1) % UNITS.length))); } catch (e) {}
+      unitP = UNITS[idxP];
+    }
     const offP = await backoffGet(unitP);
     if (offP > Date.now()) {
       return json({ ok: true, v: [(unitP || "all") + ":backoff(" + Math.round((offP - Date.now()) / 1000) + "s)"] }, 200);
     }
     const t0P = Date.now();
+    if (!unitP) { try { await cPut("prosall/last", String(Date.now()), 7200); } catch (e) {} }
     try {
       await warmOneP(unitP);
       done.push((unitP || "all") + ":ok");
@@ -6213,7 +6228,8 @@ async function onRequest(context) {
   if (fn === "getProspectConfig") {
     let _pcV = null, _pcAge = 0;
     try {
-      const h = await cGet("proscfg/v2");
+      /* build 320b: v3 - a config cached by the old build could hold one centre only */
+      const h = await cGet("proscfg/v3");
       if (h) { const o = JSON.parse(h); if (o && o.v) { _pcV = o.v; _pcAge = Math.max(0, Math.round((Date.now() - (o.t || 0)) / 1000)); } }
     } catch (e) {}
     /* build 318c: an empty config is not worth caching - it was written once when the build
@@ -6234,13 +6250,29 @@ async function onRequest(context) {
         } catch (e) {}
       }
       const src = (p && p.sources) || [];
+      /* build 320b (2 Jan, Vikas live: "baki centers prospect q nhi dekh rah hai"): the centre
+         list came from the all-centres payload, and that build is out of the warm rotation
+         because it busts the subrequest cap. On a cold colo it returned one centre, the config
+         cached it for 15 minutes and the Prospect page showed only that centre. The list is the
+         fixed four now; a centre whose payload is missing keeps the current month so the page
+         still asks for it by name and its own per-centre read fills it. */
+      const CANONP = ["Malad", "Navi Mumbai", "Pune", "Thane"];
+      const monP = (p && p.month) || new Date(Date.now() + 19800000).toISOString().slice(0, 7);
+      const seenP = {}, rowsP = [];
+      src.forEach(function (s) {
+        const t = String((s && s.title) || "").trim();
+        if (!t || seenP[t.toLowerCase()]) return;
+        seenP[t.toLowerCase()] = 1;
+        rowsP.push({ month: s.month || monP, centre: t, updatedAt: s.updatedAt || "" });
+      });
+      CANONP.forEach(function (c) { if (seenP[c.toLowerCase()]) return; seenP[c.toLowerCase()] = 1; rowsP.push({ month: monP, centre: c, updatedAt: "" }); });
       const v = {
         allowed: true, canEdit: true,
-        centres: src.map(function (s) { return s.title; }).filter(Boolean),
-        sources: src.map(function (s) { return { month: s.month || (p && p.month) || "", centre: s.title || "", seed: false, updatedAt: s.updatedAt || "" }; }),
-        month: (p && p.month) || "", nowIst: (p && p.nowIst) || "", readAt: new Date().toISOString(), age: 0
+        centres: rowsP.map(function (r) { return r.centre; }),
+        sources: rowsP.map(function (r) { return { month: r.month, centre: r.centre, seed: false, updatedAt: r.updatedAt }; }),
+        month: monP, nowIst: (p && p.nowIst) || "", readAt: new Date().toISOString(), age: 0
       };
-      if ((v.sources || []).length) { try { await cPut("proscfg/v2", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {} }
+      if ((v.sources || []).length) { try { await cPut("proscfg/v3", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {} }
       return json({ ok: true, v: v }, 200);
     } catch (e) {}
     if (_pcV) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge, stale: 1 }) }, 200);
