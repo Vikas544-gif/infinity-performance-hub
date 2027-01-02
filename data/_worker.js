@@ -7572,6 +7572,21 @@ export default {
         let kvOk = false;
         try { await env.KV.get("props"); kvOk = true; } catch (e) { kvOk = false; }
         out.kv = kvOk;
+        /* build 319 (2 Jan): every dataset's age in minutes, so one look at /health says
+           which dataset is going stale. null = no copy in this colo. */
+        try {
+          const DSK = { natlead: "natlead/v3", natsales: "natsales/v2", natlov: "natlov/v1", sales2: "natsalesrep/v1", natdash: "natdash/v2", ledger: "ledger/v1", lagg: "lagg/v1", attdc2: "snap/attdc2", mcc: "snap/mcc" };
+          out.ds = {};
+          for (const nm of Object.keys(DSK)) {
+            try {
+              const raw = await cGet(DSK[nm]);
+              if (!raw) { out.ds[nm] = null; continue; }
+              let t = 0;
+              try { const o = JSON.parse(raw); t = Number((o && o.t) || 0); } catch (e) { t = 0; }
+              out.ds[nm] = t ? Math.round((Date.now() - t) / 60000) : null;
+            } catch (e) { out.ds[nm] = null; }
+          }
+        } catch (e) {}
         if (meH && meH.owner) {
           try {
             let oldest = 0, nR = 0;
