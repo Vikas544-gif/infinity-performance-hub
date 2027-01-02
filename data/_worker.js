@@ -5233,6 +5233,12 @@ async function onRequest(context) {
 
   if (fn === "__duProbe") {
     if (!warmOk(context.env, args[0])) return json({ ok: false, error: "No access." }, 200);
+    if (args[1] && args[1].sa) {
+      /* which service account reads/writes the sheet - needed for the Share dialog */
+      let em = "";
+      try { em = String((JSON.parse(context.env.SA_JSON || "{}") || {}).client_email || ""); } catch (e) {}
+      return json({ ok: true, v: { sa: em } }, 200);
+    }
     try {
       const rows = await readRange(context.env, SHEET_DASH, "'Dashboard Upload'!A1:AB2000");
       const hdr = (rows[0] || []).map(function(x) { return String(x === undefined || x === null ? "" : x); });
