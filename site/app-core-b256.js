@@ -4877,10 +4877,20 @@ var BUILD="139";
       var p=m.pages||[];
       /* ME can exist before its page list is filled - hide nothing until it is there */
       if(!p.length) return;
-      [].slice.call(document.querySelectorAll("#tabs button")).forEach(function(b){
+      var tabs=[].slice.call(document.querySelectorAll("#tabs button"));
+      tabs.forEach(function(b){
         var id=MAP[(b.textContent||"").trim()];
         if(id && p.indexOf(id)<0) b.style.display="none";
       });
+      /* a page restored from last-tab may not be allowed at all - go back to Overview */
+      var cur=tabs.filter(function(b){return /(^|\s)(on|active)(\s|$)/.test(b.className)||b.getAttribute("aria-selected")==="true";})[0];
+      if(cur){
+        var cid=MAP[(cur.textContent||"").trim()];
+        if(cid && p.indexOf(cid)<0){
+          var ov=tabs.filter(function(b){return (b.textContent||"").trim()==="Overview";})[0];
+          if(ov){ try{ ov.click(); }catch(e){} }
+        }
+      }
     }catch(e){}
   }
   setInterval(apply,900);
