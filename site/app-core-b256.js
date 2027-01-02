@@ -881,7 +881,10 @@ function onErr(e){
 }
 var LG=null,LGts=0,LGbusy=false;function tlAlias(m,n,dim){var t=LG&&LG[dim]&&LG[dim][m];if(!t||n==null)return n;if(t[n]!=null)return n;var f0=String(n).trim().split(/\s+/)[0].toLowerCase(),sh=D&&D.agents?Array.from(new Set(D.agents.map(function(a){return a.tl}).filter(function(x){return x&&String(x).trim().split(/\s+/)[0].toLowerCase()===f0}))):[];if(sh.length>1)return n;var ks=Object.keys(t),f=String(n).trim().split(/\s+/)[0].toLowerCase(),h=ks.filter(function(k){var kk=k.toLowerCase();return kk===String(n).toLowerCase()||kk===f||String(n).toLowerCase().indexOf(kk+" ")===0});return h.length===1?h[0]:n}
 function lgGet(dim,m,n){if(!LG)return null;var t=LG[dim]&&LG[dim][m];if(!t)return null;if(dim==="byTl")n=tlAlias(m,n,dim);return t[n]!=null?t[n]:null}
-function lgScope(m){if(!LG)return null;var c=$("fc").value,tl=$("ft").value;if(c&&tl){var o=LG.byCT&&LG.byCT[m];if(!o)return LG.byMonth[m]==null?null:0;var f=String(tl).split(/\s+/)[0].toLowerCase(),s=0;Object.keys(o).forEach(function(k){var p=k.split("|");if(p[0]===c&&(p[1].toLowerCase()===String(tl).toLowerCase()||p[1].toLowerCase()===f||String(tl).toLowerCase().indexOf(p[1].toLowerCase()+" ")===0))s+=o[k]});return s}if(c){var v=LG.byCenter[m];return v&&v[c]!=null?v[c]:(LG.byMonth[m]==null?null:0)}if(tl){var x=lgGet("byTl",m,tl);return x==null?(LG.byMonth[m]==null?null:0):x}return LG.byMonth[m]}try{window.__lgScope=lgScope;
+function lgScope(m){if(!LG)return null;var c=$("fc").value,tl=$("ft").value;/* build 320: a login with its own centre list must never read a company-wide number - not even
+   in the first render, before the centre filter is pinned. */
+if(!c&&!tl){try{var _m0=window.ME;if(_m0&&!_m0.owner&&_m0.centres&&_m0.centres!=="all"){var _sc0=typeof _m0.centres==="string"?[_m0.centres]:_m0.centres;if(_sc0&&_sc0.length){var _bc0=LG.byCenter&&LG.byCenter[m],_t0=0,_h0=false;for(var _i0=0;_i0<_sc0.length;_i0++){var _v0=_bc0&&_bc0[_sc0[_i0]];if(_v0!=null){_t0+=_v0;_h0=true}}if(_h0)return _t0;return LG.byMonth[m]==null?null:0}}}catch(e0){}}
+if(c&&tl){var o=LG.byCT&&LG.byCT[m];if(!o)return LG.byMonth[m]==null?null:0;var f=String(tl).split(/\s+/)[0].toLowerCase(),s=0;Object.keys(o).forEach(function(k){var p=k.split("|");if(p[0]===c&&(p[1].toLowerCase()===String(tl).toLowerCase()||p[1].toLowerCase()===f||String(tl).toLowerCase().indexOf(p[1].toLowerCase()+" ")===0))s+=o[k]});return s}if(c){var v=LG.byCenter[m];return v&&v[c]!=null?v[c]:(LG.byMonth[m]==null?null:0)}if(tl){var x=lgGet("byTl",m,tl);return x==null?(LG.byMonth[m]==null?null:0):x}return LG.byMonth[m]}try{window.__lgScope=lgScope;
  window.__lgSales=function(){var lab=D&&D.months[K];if(!lab||!LG)return null;return lgScope(lab)};
  window.__lgCentre=function(){var lab=D&&D.months[K];if(!lab||!LG)return null;return LG.byCenter[lab]||{}};
 }catch(e){}
@@ -1389,7 +1392,12 @@ SP[oi][1]=function(){
   var g=document.querySelector("#s"+oi+" .g");if(!g)return;
   var host=document.getElementById("ovnew");if(!host){host=document.createElement("div");host.id="ovnew";g.insertBefore(host,g.firstChild)}
   var em=F.filter(function(a){return emp(a,K)}),w=em.filter(function(a){return a.v[K]!==null}),zeros=w.filter(function(a){return a.v[K]===0}),miss=em.length-w.length,emS=FS.filter(function(a){return emp(a,K)}),wS=emS.filter(function(a){return a.v[K]!==null});
-  var tot=0,totOk=true;MS.forEach(function(i){var _q=salesFor(i);if(_q==null)totOk=false;else tot+=_q});
+  var tot=0,totOk=true;MS.forEach(function(i){var _q=salesFor(i);if(_q==null){totOk=false;return}
+   /* build 320: the tile number carries today's Prospect Paid (build 139 patch), so the % has to
+      compare that same number - a scoped login used to show Malad's 73 with the company -25.8%. */
+   try{if(i===MS[MS.length-1]&&window.__salesAsOf){var _q2=mm(i),_n2=new Date();
+    if(_q2[0]===_n2.getFullYear()&&_q2[1]===_n2.getMonth()){var _fe=document.getElementById("fc"),_sa=window.__salesAsOf(_fe?_fe.value:"");if(_sa!=null)_q=_sa}}}catch(e2){}
+   tot+=_q});
   var rost=wS.reduce(function(s,a){return s+a.v[K]},0);
   var perAgent=(wS.length?r1(rost/wS.length):"-"),perLbl="average across agents with data";
   var delta="";if(totOk&&MS.length===1&&K>0){var p=salesFor(K-1);if(p){var pc=(tot-p)/p*100;delta='<span class="'+(pc>=0?"up":"dn")+'">'+(pc>=0?"\u25B2 ":"\u25BC ")+Math.abs(Math.round(pc*10)/10)+'%</span> vs '+esc(D.months[K-1])+(function(){var q=mm(K),n=new Date();return q[0]===n.getFullYear()&&q[1]===n.getMonth()?' \u00B7 month in progress':''})()}}
@@ -4550,7 +4558,16 @@ try{window.__salesAsOf=function(centre){
   else{base=window.__lgSales?window.__lgSales():null;}
   if(base==null)return null;
   var td="";try{td=String((window.__prosData&&window.__prosData.nowIst)||"").slice(0,10)}catch(e){}
-  var c=(window.__tscCount&&window.__prosData)?window.__tscCount(window.__prosData,td,centre||""):null;
+  /* build 320: a login with its own centres must not add every centre's Prospect Paid */
+  var c=null;
+  if(window.__tscCount&&window.__prosData){
+   if(centre)c=window.__tscCount(window.__prosData,td,centre);
+   else{
+    var _sc1=null;try{var _m1=window.ME;if(_m1&&!_m1.owner&&_m1.centres&&_m1.centres!=="all"){_sc1=typeof _m1.centres==="string"?[_m1.centres]:_m1.centres}}catch(e1){}
+    if(_sc1&&_sc1.length){var _t1=0,_h1=false;for(var _i1=0;_i1<_sc1.length;_i1++){var _q1=window.__tscCount(window.__prosData,td,_sc1[_i1]);if(_q1){_t1+=_q1.n;_h1=true}}c=_h1?{n:_t1}:null}
+    else c=window.__tscCount(window.__prosData,td,"");
+   }
+  }
   return base+((c&&c.n)||0);
  }catch(e){return null}
 };}catch(e){}

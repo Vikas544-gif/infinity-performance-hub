@@ -6984,7 +6984,7 @@ async function aiAnswerV1(env, uid, q, lang) {
   const centres = wantC ? [wantC] : allowed.slice();
   const isConv = /conv|conversion|percent|%/.test(s);
   const isGap = /prospect|committed|gap|target/.test(s);
-  const isTop = /top|best|sabse (acha|achha|best)|highest/.test(s);
+  const isTop = /top|best|sabse (acha|achha|best|zyada|jyada|jada)|highest|max sale|maximum sale/.test(s);
   const isLow = /peeche|piche|behind|zero|lowest|worst|kam sale|weak|sabse kam/.test(s);
   const isDay = /kal|yesterday|aaj|today|din|day/.test(s);
   const isEst = /estimate|estimat|e ?& ?g|e and g/.test(s);
@@ -7084,6 +7084,19 @@ async function aiAnswerV1(env, uid, q, lang) {
     const head = (wantC ? wantC : "Sab centres") + ": committed " + aiFmt(totCom) + " vs paid " + aiFmt(totPaid) + ", sale " + aiFmt(totSale);
     out.push("Gap " + aiFmt(totPaid - totSale) + " paid vs sale (prospect paid > sale ho to payment date ka farq hota hai).");
     return { ok: true, v: { intent: "gap", head: head, lines: out, nums: nums, source: "Source: Prospect sheet (Committed / Paid) + Sales Report tab (" + gapKey + ")", period: gapKey, centre: wantC } };
+  }
+
+  /* build 320: "kitne agents ka sale 0 hai" ka COUNT - LLM/key ke bina bhi sahi jawab.
+     Zero This Month page ka hi rule (aiRosterZero), aur ye isLow se pehle chalta hai
+     kyunki isLow "zero" par lowest-sale list deta hai. */
+  if (/(kitne|how many|count)/.test(s) && /(zero|0\s*sale|sale\s*0|shunya|nil)/.test(s)) {
+    if (sc.me && sc.me.tl) return { ok: true, v: { intent: "zero", head: "TL login: agent ke naam yahan nahi dikhte.", lines: ["Centre level numbers pooch sakte hain, jaise: 'December me Thane ka sale kitna?'"], source: "Access Control", period: mo.label } };
+    const rz1 = await aiRosterZero(env, uid, mo.key, centres);
+    if (!rz1) return { ok: true, v: { intent: "zero", head: "Data nahi hai: roster se zero-sale list nahi ban payi.", lines: [], source: "Dashboard 'Data' tab (roster)", period: mo.label } };
+    const zl = [];
+    for (let i = 0; i < centres.length; i++) { const c = centres[i]; zl.push(c + ": " + aiFmt(rz1.byCentre[c] || 0)); }
+    if (rz1.names.length) zl.push("Jaise: " + rz1.names.slice(0, 6).join(", "));
+    return { ok: true, v: { intent: "zero", head: rz1.count + " agents active hain par sale 0 (" + mo.label + ")", lines: zl, source: "Dashboard 'Data' tab (roster) + Sales Report tab (" + mo.label + ")", period: mo.label, centre: wantC } };
   }
 
   if (isTop || isLow) {
