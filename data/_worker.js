@@ -5467,7 +5467,7 @@ async function onRequest(context) {
       _snapOk = true;
       try { _snapTok = await mintSession(context.env, "vikas"); } catch (e) { _snapTok = ""; }
     }
-    if (!_snapOk) return json({ ok: false, error: "No access. w=" + warmOk(context.env, tok) + " c=" + cronOk(context.env, request) + " hasW=" + !!context.env.WARM_SECRET + " len=" + String(tok || "").length + " uid=" + String(uid || "") }, 200);
+    if (!_snapOk) return json({ ok: false, error: "No access." }, 200);
     if (!_snapTok) return json({ ok: false, error: "snapshot session mint failed" }, 200);
     const _self = new URL(context.request.url);
     const _url = _self.origin + "/api/rpc";
@@ -7690,7 +7690,6 @@ export default {
         let kvOk = false;
         try { await env.KV.get("props"); kvOk = true; } catch (e) { kvOk = false; }
         out.kv = kvOk;
-        out.dv = "327f";
         try {
           const _sl = await env.KV.get("snapbuild/last");
           out.snapAge = _sl ? Math.max(0, Math.round((Date.now() - Number(_sl)) / 60000)) : null;
