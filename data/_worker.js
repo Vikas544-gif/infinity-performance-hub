@@ -5260,6 +5260,7 @@ async function onRequest(context) {
       } catch (e) { out[k2] = { ok: false, error: String((e && e.message) || e) }; }
     }
     try { await context.env.KV.put("snapbuild/last", String(Date.now())); } catch (e) {}
+    try { await caches.default.put(new Request("https://hub.internal/snapbuild-last"), new Response(String(Date.now()), { headers: { "cache-control": "max-age=86400" } })); } catch (e) {}
     return json({ ok: true, v: out }, 200);
   }
   /* maintenance: delete rows of the Dashboard Upload tab by Row Key (warm/cron secret or owner) */
@@ -5573,7 +5574,13 @@ async function onRequest(context) {
       });
       if (add.length) await sheetAppend(context.env, SHEET_DASH, "'Dashboard Upload'!A1", add);
       return json({ ok: true, v: { added: add.length, replaced: skipped, total: Math.max(0, cur.length - 1) + add.length, uploadId: upId } }, 200);
-    } catch (e) { return json({ ok: false, error: "save failed: " + String((e && e.message) || e) }, 200); }
+    } catch (e) {
+      const _m = String((e && e.message) || e);
+      if (/insufficient authentication scopes|does not have permission|permission/i.test(_m)) {
+        return json({ ok: false, error: "Sheet me likhne ki permission nahi hai - kuch save nahi hua. (Sheet ko service account ke saath Editor karna padega.)" }, 200);
+      }
+      return json({ ok: false, error: "Save nahi ho paya - kuch save nahi hua. Dobara try karein." }, 200);
+    }
   }
   // build 196: owner-only "Build now" for the daily snapshot.
 
@@ -7780,7 +7787,9 @@ export default {
         try { await env.KV.get("props"); kvOk = true; } catch (e) { kvOk = false; }
         out.kv = kvOk;
         try {
-          const _sl = await env.KV.get("snapbuild/last");
+          let _sl = null;
+          try { const _cr = await caches.default.match(new Request("https://hub.internal/snapbuild-last")); if (_cr) _sl = await _cr.text(); } catch (e) {}
+          if (!_sl) { try { _sl = await env.KV.get("snapbuild/last"); } catch (e) {} }
           out.snapAge = _sl ? Math.max(0, Math.round((Date.now() - Number(_sl)) / 60000)) : null;
         } catch (e) { out.snapAge = null; }
         /* build 319 (2 Jan): every dataset's age in minutes, so one look at /health says
