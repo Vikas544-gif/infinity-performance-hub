@@ -4871,11 +4871,16 @@ var BUILD="139";
     /* before the roster loads the select holds nothing or just "All" - never strip it then */
     if(s.options.length<2) return;
     var changed=false;
+    /* build 321b: only a SINGLE-centre login loses the "All" entry. A login with several
+       centres keeps it - "All" now means all of ITS centres, because lgScope scopes an empty
+       filter to the login's own centre list. Before this, a 4-centre login (qa-owner-test) lost
+       All and was stuck on whichever centre was selected, showing that centre's number. */
+    var single=a.length===1;
     [].slice.call(s.options).forEach(function(o){
-      /* the empty option is the "All" entry - a scoped login must not have it at all */
-      if((o.value==="" || a.indexOf(o.value)<0) && (o.value!=="" || a.length)){ o.parentNode.removeChild(o); changed=true; }
+      if(o.value!=="" && a.indexOf(o.value)<0){ o.parentNode.removeChild(o); changed=true; return; }
+      if(o.value==="" && single){ o.parentNode.removeChild(o); changed=true; }
     });
-    if(a.length===1 && s.value!==a[0]){ s.value=a[0]; changed=true; }
+    if(single && s.value!==a[0]){ s.value=a[0]; changed=true; }
     if(changed && !busy){ busy=true; try{ if(typeof render==="function") render(); }catch(e){} busy=false; }
   }
   setInterval(pin,800);
