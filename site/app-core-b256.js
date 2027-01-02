@@ -4853,11 +4853,32 @@ var BUILD="139";
     var s=document.getElementById("fc"); if(!s) return;
     var changed=false;
     [].slice.call(s.options).forEach(function(o){
-      if(o.value && a.indexOf(o.value)<0){ o.parentNode.removeChild(o); changed=true; }
+      /* the empty option is the "All" entry - a scoped login must not have it at all */
+      if((o.value==="" || a.indexOf(o.value)<0) && (o.value!=="" || a.length)){ o.parentNode.removeChild(o); changed=true; }
     });
     if(a.length===1 && s.value!==a[0]){ s.value=a[0]; changed=true; }
     if(changed && !busy){ busy=true; try{ if(typeof render==="function") render(); }catch(e){} busy=false; }
   }
   setInterval(pin,800);
   setTimeout(pin,1200);
+})();
+
+
+/* build 319 (2 Jan): a login only sees the pages it was given. The tabs were never filtered
+   by the login's page list - the server refused the data but the tab still showed, so a
+   restricted login could open a page it has no access to and see an empty/denied screen. */
+(function(){
+  var MAP={"Overview":"overview","Sales Report":"sales_report","Day-wise Report":"day_wise","Center Wise":"center_wise","TL Wise":"tl_wise","Agent Report":"agent_report","Agent Wise":"agent_wise","Zero This Month":"zero_month","Tenure Wise":"tenure_wise","Prospect":"prospect","Lead Report":"lead_report","Agent Growth Tracker":"agent_funnel","360 Report":"malad_cc","Estimate & Gaps":"estimate"};
+  function apply(){
+    try{
+      var m=window.ME; if(!m||m.owner) return;
+      var p=m.pages||[];
+      [].slice.call(document.querySelectorAll("#tabs button")).forEach(function(b){
+        var id=MAP[(b.textContent||"").trim()];
+        if(id && p.indexOf(id)<0) b.style.display="none";
+      });
+    }catch(e){}
+  }
+  setInterval(apply,900);
+  setTimeout(apply,1500);
 })();
