@@ -5235,7 +5235,9 @@ async function onRequest(context) {
     /* build 327d (2 Jan, main): the daily snapshot is a scheduled job, so it must not need a
        human session. A warm/cron secret may run it too; the sub-calls get a short-lived
        session minted for the owner, which is what the internal RPCs need. */
-    let _snapTok = tok, _snapOk = !!OWNER_ALIAS[uid];
+    /* this branch now sits before `uid` is initialised, so resolve the owner from the token itself */
+    let _snapTok = tok, _snapOk = false;
+    try { if (String(tok || "").slice(0, 3) === "s1.") { const _uS = await readSession(context.env, tok); _snapOk = !!(_uS && OWNER_ALIAS[_uS]); } } catch (e) {}
     if (!_snapOk && (warmOk(context.env, String(args[0] || "")) || cronOk(context.env, request))) {
       _snapOk = true;
       try { _snapTok = await mintSession(context.env, "vikas"); } catch (e) { _snapTok = ""; }
@@ -5262,7 +5264,7 @@ async function onRequest(context) {
   }
   /* maintenance: delete rows of the Dashboard Upload tab by Row Key (warm/cron secret or owner) */
   if (fn === "__duDelete") {
-    const _secD = warmOk(context.env, String(args[0] || "")) || cronOk(context.env, request) || !!OWNER_ALIAS[uid];
+    const _secD = warmOk(context.env, String(args[0] || "")) || cronOk(context.env, request);
     if (!_secD) return json({ ok: false, error: "No access." }, 200);
     const want = String((args[1] && args[1].rowKey) || "").trim();
     if (!want) return json({ ok: false, error: "rowKey required" }, 200);
