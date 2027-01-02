@@ -5421,7 +5421,7 @@ async function onRequest(context) {
       return json({ ok: false, error: "The server did not answer" + (e && e.message ? (" (" + String(e.message).slice(0, 140) + ")") : "") + ". Press Try again." }, 504);
     }
   }
-  if (WRITES.has(fn)) {
+  if (WRITES.has(fn) && fn !== "saveUpload") {
     const own = await readSession(context.env, tok);
     if (own) {
       // The old worker owns every save and cannot take one without a KV write, so
