@@ -7680,8 +7680,6 @@ export default {
         let kvOk = false;
         try { await env.KV.get("props"); kvOk = true; } catch (e) { kvOk = false; }
         out.kv = kvOk;
-        /* temporary probe: is HUB_ACL_SECRET actually set in the environment? */
-        out.aclsec = !!(env && env.HUB_ACL_SECRET);
         /* build 319 (2 Jan): every dataset's age in minutes, so one look at /health says
            which dataset is going stale. null = no copy in this colo. */
         try {
