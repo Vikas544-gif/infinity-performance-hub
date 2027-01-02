@@ -3035,7 +3035,13 @@ async function acl2Map(env) {
    Sheet is the source of truth; KV acl2 stays as a read-only fallback for one week.
    Reads are cached at the edge for 60 s (the Apps Script call takes ~5 s). */
 const ACL_SHEET_URL = "https://script.google.com/macros/s/AKfycby4XFrMt-01o8-CFopNiseaF48eY7IE94UhElhvs-IWj8tByyvgNr0xuVAfYr3AWbRSaA/exec";
-function aclSecret(env) { return (env && env.HUB_ACL_SECRET) || "18jpRPFfSDT2cZVzaxePnLxIiP9Cs5JW"; }
+function aclSecret(env) {
+  /* build 327b (2 Jan): fail-closed. The hardcoded fallback is gone - a missing
+     HUB_ACL_SECRET must never silently fall back to a secret that sits in the repo. */
+  const s = String((env && env.HUB_ACL_SECRET) || "").trim();
+  if (!s) throw new Error("HUB_ACL_SECRET is not set");
+  return s;
+}
 /* build 270: when the ACL list was really read. Kept in memory (per isolate) because the KV
    mirror acl:lastgood is only as fresh as the last KV write, and a capped KV write made a
    fresh sheet read look six days old. cached=true means an edge copy answered and __t says
