@@ -4308,7 +4308,17 @@ async function onRequest(context) {
       let wi = 0;
       try { const r0 = await caches.default.match(WARM_ROT_KEY); if (r0) wi = (Number(await r0.text()) || 0) % warmList.length; } catch (e) {}
       try { await caches.default.put(WARM_ROT_KEY, new Response(String((wi + 1) % warmList.length))); } catch (e) {}
-      const unitW = warmList[wi][0];
+      /* build 324 (2 Jan): the caller can name the dataset it wants. Before this the pass walked
+         all nine units every time, so fresh datasets were rebuilt and the heavy ones (ledger,
+         lagg, natdash) kept hitting the CPU limit - 313 in 7 days, 26 in the last 24 h. A named
+         unit is warmed only when the caller says it is stale (age >= 25 min). */
+      const onlyW = String(args[1] || "").trim();
+      let unitW = warmList[wi][0];
+      if (onlyW) {
+        const ixW = warmList.map(function (x) { return x[0]; }).indexOf(onlyW);
+        if (ixW < 0) return json({ ok: true, v: ["unknown:" + onlyW] }, 200);
+        wi = ixW; unitW = onlyW;
+      }
       let offW = 0;
       try { const o = await cGet("warmoff2/" + unitW); offW = o ? Number(o) || 0 : 0; } catch (e) {}
       let lovWarm = 0, salWarm = 0;
