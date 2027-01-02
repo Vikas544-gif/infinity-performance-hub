@@ -6237,9 +6237,20 @@ async function onRequest(context) {
      the same prospect payload the page already reads, cached with its age, and it never errors. */
   if (fn === "getProspectConfig") {
     let _pcV = null, _pcAge = 0;
+    /* build 326b (2 Jan): the config cache was one global key, so a restricted login's
+       one-centre config was served to the owner (and vice versa). Key it by the login's scope. */
+    let _pScope = "owner";
+    try {
+      const meS = await meFor2(context.env, uid);
+      if (meS && !meS.owner && meS.centres && meS.centres !== "all") {
+        const aS = (typeof meS.centres === "string" ? [meS.centres] : meS.centres).map(function (x) { return String(x || "").trim().toLowerCase(); }).filter(Boolean);
+        if (aS.length) _pScope = aS.sort().join("-");
+      }
+    } catch (e) {}
+    const _pcKey = "proscfg/v5/" + _pScope;
     try {
       /* build 320b: v3 - a config cached by the old build could hold one centre only */
-      const h = await cGet("proscfg/v4");
+      const h = await cGet(_pcKey);
       if (h) { const o = JSON.parse(h); if (o && o.v) { _pcV = o.v; _pcAge = Math.max(0, Math.round((Date.now() - (o.t || 0)) / 1000)); } }
     } catch (e) {}
     /* build 318c: an empty config is not worth caching - it was written once when the build
@@ -6293,7 +6304,7 @@ async function onRequest(context) {
         sources: rowsP2.map(function (r) { return { month: r.month, centre: r.centre, seed: false, updatedAt: r.updatedAt }; }),
         month: monP, nowIst: (p && p.nowIst) || "", readAt: new Date().toISOString(), age: 0
       };
-      if ((v.sources || []).length) { try { await cPut("proscfg/v4", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {} }
+      if ((v.sources || []).length) { try { await cPut(_pcKey, JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {} }
       return json({ ok: true, v: v }, 200);
     } catch (e) {}
     if (_pcV) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge, stale: 1 }) }, 200);
