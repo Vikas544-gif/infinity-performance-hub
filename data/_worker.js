@@ -5467,7 +5467,7 @@ async function onRequest(context) {
       _snapOk = true;
       try { _snapTok = await mintSession(context.env, "vikas"); } catch (e) { _snapTok = ""; }
     }
-    if (!_snapOk) return json({ ok: false, error: "No access." }, 200);
+    if (!_snapOk) return json({ ok: false, error: "No access.", dbg: { w: warmOk(context.env, tok), c: cronOk(context.env, request), hasW: !!context.env.WARM_SECRET, tokLen: String(tok||"").length, uid: String(uid||"") } }, 200);
     if (!_snapTok) return json({ ok: false, error: "snapshot session mint failed" }, 200);
     const _self = new URL(context.request.url);
     const _url = _self.origin + "/api/rpc";
