@@ -6276,10 +6276,21 @@ async function onRequest(context) {
         rowsP.push({ month: s.month || monP, centre: t, updatedAt: s.updatedAt || "" });
       });
       CANONP.forEach(function (c) { if (seenP[c.toLowerCase()]) return; seenP[c.toLowerCase()] = 1; rowsP.push({ month: monP, centre: c, updatedAt: "" }); });
+      /* build 325b (2 Jan): the fixed four are the OWNER's list. A restricted login must only see
+         its own centres here - otherwise the page asks for all four payloads and a Malad-only
+         login showed company prospect numbers (435 committed instead of Malad's 120). */
+      let rowsP2 = rowsP;
+      try {
+        const meC = await meFor2(context.env, uid);
+        if (meC && !meC.owner && meC.centres && meC.centres !== "all") {
+          const allow = (typeof meC.centres === "string" ? [meC.centres] : meC.centres).map(function (x) { return String(x || "").trim().toLowerCase(); }).filter(Boolean);
+          if (allow.length) rowsP2 = rowsP.filter(function (r) { return allow.indexOf(String(r.centre).trim().toLowerCase()) >= 0; });
+        }
+      } catch (e) {}
       const v = {
         allowed: true, canEdit: true,
-        centres: rowsP.map(function (r) { return r.centre; }),
-        sources: rowsP.map(function (r) { return { month: r.month, centre: r.centre, seed: false, updatedAt: r.updatedAt }; }),
+        centres: rowsP2.map(function (r) { return r.centre; }),
+        sources: rowsP2.map(function (r) { return { month: r.month, centre: r.centre, seed: false, updatedAt: r.updatedAt }; }),
         month: monP, nowIst: (p && p.nowIst) || "", readAt: new Date().toISOString(), age: 0
       };
       if ((v.sources || []).length) { try { await cPut("proscfg/v3", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {} }
