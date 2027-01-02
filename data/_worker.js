@@ -7690,6 +7690,7 @@ export default {
         let kvOk = false;
         try { await env.KV.get("props"); kvOk = true; } catch (e) { kvOk = false; }
         out.kv = kvOk;
+        out.dv = "327f";
         try {
           const _sl = await env.KV.get("snapbuild/last");
           out.snapAge = _sl ? Math.max(0, Math.round((Date.now() - Number(_sl)) / 60000)) : null;
