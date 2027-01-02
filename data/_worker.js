@@ -6239,7 +6239,7 @@ async function onRequest(context) {
     let _pcV = null, _pcAge = 0;
     try {
       /* build 320b: v3 - a config cached by the old build could hold one centre only */
-      const h = await cGet("proscfg/v3");
+      const h = await cGet("proscfg/v4");
       if (h) { const o = JSON.parse(h); if (o && o.v) { _pcV = o.v; _pcAge = Math.max(0, Math.round((Date.now() - (o.t || 0)) / 1000)); } }
     } catch (e) {}
     /* build 318c: an empty config is not worth caching - it was written once when the build
@@ -6293,7 +6293,7 @@ async function onRequest(context) {
         sources: rowsP2.map(function (r) { return { month: r.month, centre: r.centre, seed: false, updatedAt: r.updatedAt }; }),
         month: monP, nowIst: (p && p.nowIst) || "", readAt: new Date().toISOString(), age: 0
       };
-      if ((v.sources || []).length) { try { await cPut("proscfg/v3", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {} }
+      if ((v.sources || []).length) { try { await cPut("proscfg/v4", JSON.stringify({ t: Date.now(), v: v }), 900); } catch (e) {} }
       return json({ ok: true, v: v }, 200);
     } catch (e) {}
     if (_pcV) return json({ ok: true, v: Object.assign({}, _pcV, { age: _pcAge, stale: 1 }) }, 200);
