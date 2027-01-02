@@ -5279,6 +5279,23 @@ async function onRequest(context) {
     try { await d1MetaPut(context.env, "snapbuild/last", Date.now()); } catch (e) {}
     return json({ ok: true, v: out }, 200);
   }
+  /* build 335j: time the 360/E&G payload build end-to-end (owner session minted internally),
+     so a cold-read regression is visible without needing an owner login in a browser. */
+  if (fn === "__mccTime") {
+    if (!warmOk(context.env, String(args[0] || ""))) return json({ ok: false, error: "No access." }, 200);
+    try {
+      const _tokM = await mintSession(context.env, "vikas");
+      const _u = new URL(context.request.url).origin + "/api/rpc";
+      const _t0 = Date.now();
+      const _r = await fetch(_u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fn: "getMccData", args: [_tokM, {}] }) });
+      const _t1 = Date.now();
+      const _txt = await _r.text();
+      let _ok = false, _n = 0;
+      try { const _j = JSON.parse(_txt); _ok = !!_j.ok; _n = Object.keys((_j.v && _j.v.data) || {}).length; } catch (e) {}
+      return json({ ok: true, v: { ms: _t1 - _t0, status: _r.status, payloadOk: _ok, centres: _n, bytes: _txt.length } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+
   /* maintenance: delete rows of the Dashboard Upload tab by Row Key (warm/cron secret or owner) */
   if (fn === "__duDelete") {
     const _secD = warmOk(context.env, String(args[0] || "")) || cronOk(context.env, request);
