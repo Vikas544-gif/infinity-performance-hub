@@ -1028,6 +1028,32 @@ async function readRangeOnce(env, spreadsheetId, range) {
   return j.values || [];
 }
 
+/* build 335 (2 Jan, main): the dead upstream worker used to handle saveUpload. Rows now go
+   straight into the "Dashboard Upload" tab (the one Vikas authorised) with the service account. */
+async function sheetAppend(env, spreadsheetId, range, values) {
+  let tok = await accessToken(env);
+  const url = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spreadsheetId) +
+    "/values/" + encodeURIComponent(range) + ":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS";
+  let res = await gfetch(url, { method: "POST", headers: { authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ values: values }) });
+  let j = await res.json();
+  if (j.error && (res.status === 401 || /invalid|unauthor/i.test(String(j.error.message || "")))) {
+    try { await env.KV.delete(TOKEN_KEY); } catch (e) {}
+    tok = await accessToken(env, true);
+    res = await gfetch(url, { method: "POST", headers: { authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ values: values }) });
+    j = await res.json();
+  }
+  if (j.error) throw new Error("sheets append: " + j.error.message);
+  return j;
+}
+async function sheetTabId(env, spreadsheetId, title) {
+  const tok = await accessToken(env);
+  const url = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spreadsheetId) + "?fields=sheets.properties(title,sheetId)";
+  const res = await gfetch(url, { headers: { authorization: "Bearer " + tok } });
+  const j = await res.json();
+  const list = (j && j.sheets) || [];
+  for (let i = 0; i < list.length; i++) { const pr = (list[i] && list[i].properties) || {}; if (String(pr.title) === String(title)) return pr.sheetId; }
+  return null;
+}
 async function sheetMeta(env, spreadsheetId) {
   let tok = await accessToken(env);
   const url =
@@ -5455,6 +5481,59 @@ async function onRequest(context) {
         try { await caches.default.delete(ckey(String(kk.name).replace(/^lg:/, "lg/"))); } catch (e) {}
       }
     } catch (e) {}
+  }
+
+  /* build 335 (2 Jan, main): Save to Sheet writes straight into the "Dashboard Upload" tab.
+     Only that tab is ever touched. Rows are deduped by Row Key (column F). */
+  if (fn === "saveUpload") {
+    const meU = await meFor2(context.env, uid);
+    if (!meU) return json({ ok: false, error: "No access." }, 200);
+    const aU = (args[1] && typeof args[1] === "object") ? args[1] : {};
+    const rowsU = Array.isArray(aU.rows) ? aU.rows : [];
+    const upId = String(aU.uploadId || ("hub360-" + Date.now()));
+    if (!rowsU.length) return json({ ok: true, v: { added: 0, replaced: 0, total: 0 } }, 200);
+    try {
+      const cur = await readRangeRaw(context.env, SHEET_DASH, "'Dashboard Upload'!A1:AB4000");
+      const keys = new Set();
+      for (let i = 1; i < cur.length; i++) { const k = String((cur[i] || [])[5] || "").trim(); if (k) keys.add(k); }
+      const nowIso = new Date().toISOString();
+      const add = [];
+      let skipped = 0;
+      rowsU.forEach(function (r) {
+        const a = Array.isArray(r) ? r.slice() : [];
+        const key = String(a[5] || "").trim();
+        if (key && keys.has(key)) { skipped++; return; }
+        if (!a[0]) a[0] = nowIso;
+        if (!a[1]) a[1] = upId;
+        add.push(a);
+        if (key) keys.add(key);
+      });
+      if (add.length) await sheetAppend(context.env, SHEET_DASH, "'Dashboard Upload'!A1", add);
+      return json({ ok: true, v: { added: add.length, replaced: skipped, total: Math.max(0, cur.length - 1) + add.length, uploadId: upId } }, 200);
+    } catch (e) { return json({ ok: false, error: "save failed: " + String((e && e.message) || e) }, 200); }
+  }
+  /* maintenance: delete rows of the Dashboard Upload tab by Row Key (warm/cron secret or owner) */
+  if (fn === "__duDelete") {
+    const _secD = warmOk(context.env, tok) || cronOk(context.env, request) || !!OWNER_ALIAS[uid];
+    if (!_secD) return json({ ok: false, error: "No access." }, 200);
+    const want = String((args[1] && args[1].rowKey) || "").trim();
+    if (!want) return json({ ok: false, error: "rowKey required" }, 200);
+    try {
+      const rows = await readRangeRaw(context.env, SHEET_DASH, "'Dashboard Upload'!A1:AB4000");
+      const idx = [];
+      for (let i = 1; i < rows.length; i++) { if (String((rows[i] || [])[5] || "").trim() === want) idx.push(i); }
+      if (!idx.length) return json({ ok: true, v: { deleted: 0 } }, 200);
+      const sheetId = await sheetTabId(context.env, SHEET_DASH, "Dashboard Upload");
+      if (sheetId === null) return json({ ok: false, error: "tab not found" }, 200);
+      const reqs = idx.slice().sort(function (a, b) { return b - a; }).map(function (i) {
+        return { deleteDimension: { range: { sheetId: sheetId, dimension: "ROWS", startIndex: i, endIndex: i + 1 } } };
+      });
+      const t = await accessToken(context.env);
+      const res = await gfetch("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(SHEET_DASH) + ":batchUpdate", { method: "POST", headers: { authorization: "Bearer " + t, "content-type": "application/json" }, body: JSON.stringify({ requests: reqs }) });
+      const j = await res.json();
+      if (j.error) return json({ ok: false, error: String(j.error.message || "batchUpdate failed") }, 200);
+      return json({ ok: true, v: { deleted: idx.length } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
   }
 
   // build 196: owner-only "Build now" for the daily snapshot.
