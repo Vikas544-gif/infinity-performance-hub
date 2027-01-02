@@ -4849,8 +4849,10 @@ var BUILD="139";
   }
   var busy=false;
   function pin(){
-    var a=allowedCentres(); if(!a) return;
+    var a=allowedCentres(); if(!a||!a.length) return;
     var s=document.getElementById("fc"); if(!s) return;
+    /* before the roster loads the select holds nothing or just "All" - never strip it then */
+    if(s.options.length<2) return;
     var changed=false;
     [].slice.call(s.options).forEach(function(o){
       /* the empty option is the "All" entry - a scoped login must not have it at all */
@@ -4873,6 +4875,8 @@ var BUILD="139";
     try{
       var m=window.ME; if(!m||m.owner) return;
       var p=m.pages||[];
+      /* ME can exist before its page list is filled - hide nothing until it is there */
+      if(!p.length) return;
       [].slice.call(document.querySelectorAll("#tabs button")).forEach(function(b){
         var id=MAP[(b.textContent||"").trim()];
         if(id && p.indexOf(id)<0) b.style.display="none";
