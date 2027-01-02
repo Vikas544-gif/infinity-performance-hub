@@ -5231,6 +5231,30 @@ async function onRequest(context) {
     }
   }
 
+  /* maintenance: delete rows of the Dashboard Upload tab by Row Key (warm/cron secret or owner) */
+  if (fn === "__duDelete") {
+    const _secD = warmOk(context.env, String(args[0] || "")) || cronOk(context.env, request) || !!OWNER_ALIAS[uid];
+    if (!_secD) return json({ ok: false, error: "No access." }, 200);
+    const want = String((args[1] && args[1].rowKey) || "").trim();
+    if (!want) return json({ ok: false, error: "rowKey required" }, 200);
+    try {
+      const rows = await readRangeRaw(context.env, SHEET_DASH, "'Dashboard Upload'!A1:AB4000");
+      const idx = [];
+      for (let i = 1; i < rows.length; i++) { if (String((rows[i] || [])[5] || "").trim() === want) idx.push(i); }
+      if (!idx.length) return json({ ok: true, v: { deleted: 0 } }, 200);
+      const sheetId = await sheetTabId(context.env, SHEET_DASH, "Dashboard Upload");
+      if (sheetId === null) return json({ ok: false, error: "tab not found" }, 200);
+      const reqs = idx.slice().sort(function (a, b) { return b - a; }).map(function (i) {
+        return { deleteDimension: { range: { sheetId: sheetId, dimension: "ROWS", startIndex: i, endIndex: i + 1 } } };
+      });
+      const t = await accessToken(context.env, false, "https://www.googleapis.com/auth/spreadsheets");
+      const res = await gfetch("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(SHEET_DASH) + ":batchUpdate", { method: "POST", headers: { authorization: "Bearer " + t, "content-type": "application/json" }, body: JSON.stringify({ requests: reqs }) });
+      const j = await res.json();
+      if (j.error) return json({ ok: false, error: String(j.error.message || "batchUpdate failed") }, 200);
+      return json({ ok: true, v: { deleted: idx.length } }, 200);
+    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
+  }
+
   if (fn === "__duProbe") {
     if (!warmOk(context.env, args[0])) return json({ ok: false, error: "No access." }, 200);
     if (args[1] && args[1].sa) {
@@ -5520,30 +5544,6 @@ async function onRequest(context) {
       return json({ ok: true, v: { added: add.length, replaced: skipped, total: Math.max(0, cur.length - 1) + add.length, uploadId: upId } }, 200);
     } catch (e) { return json({ ok: false, error: "save failed: " + String((e && e.message) || e) }, 200); }
   }
-  /* maintenance: delete rows of the Dashboard Upload tab by Row Key (warm/cron secret or owner) */
-  if (fn === "__duDelete") {
-    const _secD = warmOk(context.env, String(args[0] || "")) || cronOk(context.env, request) || !!OWNER_ALIAS[uid];
-    if (!_secD) return json({ ok: false, error: "No access." }, 200);
-    const want = String((args[1] && args[1].rowKey) || "").trim();
-    if (!want) return json({ ok: false, error: "rowKey required" }, 200);
-    try {
-      const rows = await readRangeRaw(context.env, SHEET_DASH, "'Dashboard Upload'!A1:AB4000");
-      const idx = [];
-      for (let i = 1; i < rows.length; i++) { if (String((rows[i] || [])[5] || "").trim() === want) idx.push(i); }
-      if (!idx.length) return json({ ok: true, v: { deleted: 0 } }, 200);
-      const sheetId = await sheetTabId(context.env, SHEET_DASH, "Dashboard Upload");
-      if (sheetId === null) return json({ ok: false, error: "tab not found" }, 200);
-      const reqs = idx.slice().sort(function (a, b) { return b - a; }).map(function (i) {
-        return { deleteDimension: { range: { sheetId: sheetId, dimension: "ROWS", startIndex: i, endIndex: i + 1 } } };
-      });
-      const t = await accessToken(context.env, false, "https://www.googleapis.com/auth/spreadsheets");
-      const res = await gfetch("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(SHEET_DASH) + ":batchUpdate", { method: "POST", headers: { authorization: "Bearer " + t, "content-type": "application/json" }, body: JSON.stringify({ requests: reqs }) });
-      const j = await res.json();
-      if (j.error) return json({ ok: false, error: String(j.error.message || "batchUpdate failed") }, 200);
-      return json({ ok: true, v: { deleted: idx.length } }, 200);
-    } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 200); }
-  }
-
   // build 196: owner-only "Build now" for the daily snapshot.
   if (fn === "snapBuild") {
     /* build 327d (2 Jan, main): the daily snapshot is a scheduled job, so it must not need a
