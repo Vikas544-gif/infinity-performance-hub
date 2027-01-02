@@ -4095,7 +4095,12 @@ async function onRequest(context) {
        unit - either the all-centres payload or one centre - with a 5 s budget, and the unit
        rotates every pass. A unit that blows up is skipped for 2 minutes so the pass never
        dies. Every unit's wall time is logged so the heavy one can be named. */
-    const UNITS = ["", "Malad", "Navi Mumbai", "Pune", "Thane"];
+    /* build 319 (2 Jan): "all" is out of the rotation. Warming all four centres in one
+       invocation busts the free-plan subrequest cap ("Too many subrequests by single Worker
+       invocation"), and because the rotation index resets per isolate it was the FIRST unit
+       of almost every pass - so it failed again and again. Each pass now warms exactly one
+       centre; the all-centres payload is only built when a caller asks for it explicitly. */
+    const UNITS = ["Malad", "Navi Mumbai", "Pune", "Thane"];
     const WL_KEY = "warmlog/v1";
     async function wlog(entry) {
       try {
