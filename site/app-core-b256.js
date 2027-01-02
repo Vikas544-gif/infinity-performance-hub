@@ -897,6 +897,18 @@ function pull(ev){if(busy||!syncOn||document.hidden)return;busy=true;if(!D){wlSe
  try{var nm=res&&res.nm===1&&lastSignature;if(!nm){if(!res||!Array.isArray(res.values))throw Error("Invalid response");var sig=JSON.stringify(res.values);if(sig!==lastSignature){onSheet({payload:{values:res.values}});if(!D||parseError)throw Error(parseError||"Import failed");lastSignature=sig}lastEtag=res.etag||""}failures=0;serverStamp=res.readAt;$("fresh").textContent="Sheet last read: "+new Date(serverStamp).toLocaleString()+" · Auto-refresh: daily 11:30 IST";gmsg("Connected · read-only",true);pullLedger()}catch(e){failures++;wlSet("fail",e.message);gmsg("Report not updated. Check source headers and values. "+e.message,false)}schedule();
  }).withFailureHandler(function(e){busy=false;clearTimeout(wlTm);$("gs").disabled=false;if(e&&e.hubAccess){gmsg(e.message,false);return}failures++;wlSet("fail",e&&e.message);gmsg("Sync failed. Last shown data may be stale. Retrying with backoff. Check Google access or quotas.",false);schedule()}).getDashboardData(lastEtag);}
 $("gs").onclick=pull;$("wlB").onclick=function(){pull({type:"click"})};
+/* build 325 (2 Jan, Vikas: "phone par Dashboard load nahi hota, Try again"): pull() sets busy and
+   only the success/failure handler clears it. A request that never settles - a phone network drop,
+   or a proxy that keeps the socket open - left busy true for good, so the page sat on "Waiting for
+   data" and nothing retried until the user pressed Try again. This watchdog clears a stuck busy
+   after 30 s and pulls again, at most five times, and only while no dashboard data exists. */
+(function(){var t0=0,n=0;setInterval(function(){try{
+  if(typeof D!=="undefined"&&D)return;
+  if(document.hidden)return;
+  if(busy){ if(t0&&Date.now()-t0>30000){busy=false} return }
+  if(n>=5)return;
+  n++;t0=Date.now();pull();
+}catch(e){}},9000)})();
 if((typeof GSR==='function'?GSR():null)){$("gs").hidden=false;$("gs").textContent="Refresh now";pull();document.addEventListener("visibilitychange",function(){clearTimeout(syncTimer);if(!document.hidden)pull()})}else{$("pd").hidden=false;$("sub").textContent="Live connection requires deployment as the Google Apps Script web app. This local file is not connected."}
 
 var tlOld=SP[4][1];SP[4][1]=function(){tlOld();var el=$("tlboxes");if(!el){el=document.createElement("div");el.id="tlboxes";el.style.cssText="grid-column:span 12;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px";$("s4").querySelector(".g").prepend(el)}var teams=groups(FS.filter(function(a){return a.tl&&a.tl!=="Inactive"}),function(a){return a.tl},null,F.filter(function(a){return a.tl&&a.tl!=="Inactive"})).sort(function(a,b){return b.s-a.s});el.innerHTML=teams.map(function(t){var all=sum(t.l,K),active=t.l.filter(function(a){return a.status==="Active"}).length;return '<article class="cd"><h2>'+esc(t.n)+'</h2><p class="note">'+esc(D.months[K])+' · '+esc(Array.from(new Set(t.l.map(function(a){return a.center}))).join(", "))+'</p><div class="gr2"><div><small>Sales · employed period</small><b>'+t.s+'</b></div><div><small>Zero sales agents</small><b>'+t.z+' / '+t.c+'</b></div><div><small>Team rows</small><b>'+(t.cl||t.l).length+'</b></div><div><small>Active status</small><b>'+active+'</b></div></div><p class="note">All recorded sales this month: '+(all===null?"-":all)+'</p></article>'}).join("")||'<p class="note">No TLs match these filters.</p>'};document.querySelector('#tabs [data-i="1"]').remove();
