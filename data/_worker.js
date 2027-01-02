@@ -7186,7 +7186,7 @@ const AI_TOOL_DOC = [
   "getLeads{month, centre} -> leads count",
   "getProspect{month, centre} -> committed / paid / dc prospect sheet se",
   "getTopAgents{month, centre, n} -> sabse zyada sale wale agents",
-  "getZeroAgents{month, centre} -> target hai par sale 0 wale agents",
+  "getZeroAgents{month, centre} -> kitne active agents ka sale 0 hai (Zero This Month page ka count)",
   "getDaySales{date:'YYYY-MM-DD', centre} -> us din ke sale",
   "getDc{month, centre} -> DC (man days) us month ka, centre-wise",
   "getProspectGap{month, centre} -> committed vs paid vs sale ka gap"
@@ -7375,6 +7375,7 @@ async function aiToolRun(env, sc, name, a, uid) {
     }
     if (name === "getProspect") return aiAnswerObj((wantC ? wantC + ": " : "Prospect (" + mo.label + "): ") + "committed " + aiFmt(com) + ", paid " + aiFmt(paid), lines, "Prospect sheet (Committed / Paid)", mo.label, wantC);
     lines.push("Gap " + aiFmt(paid - sale) + " paid vs sale.");
+    lines.push("Ye Estimate & Gaps page ka gap nahi hai - wo page report files se banta hai.");
     return aiAnswerObj((wantC ? wantC : "Sab centres") + ": committed " + aiFmt(com) + " vs paid " + aiFmt(paid) + ", sale " + aiFmt(sale), lines, "Prospect sheet + Sales Report tab (" + mo.label + ")", mo.label, wantC);
   }
   if (name === "getDc") {
