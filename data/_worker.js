@@ -2894,6 +2894,21 @@ const REVC = new Map();   // tid -> {rev:bool, t:ms}
    x-rev-v2: 1 turns on (a) the revoke check before the identity cache, (b) a 45 s identity
    cache, (c) deleting the identity cache entry on signOut. Without the header nothing changes. */
 let REV_V2 = true;   /* 1 Jan 21:54: 3 green cycles with ?xrev=1 -> now the default; ?xrev=0 turns it off */
+/* build 335i: a tiny global key-value table in D1 for markers that must be visible from every
+   edge (KV writes hit the 1,000/day cap, the Cache API is per-colo). */
+async function d1MetaPut(env, k, v) {
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS hub_meta (k TEXT PRIMARY KEY, v TEXT)").run();
+    await env.DB.prepare("INSERT OR REPLACE INTO hub_meta (k, v) VALUES (?,?)").bind(String(k), String(v)).run();
+  } catch (e) {}
+}
+async function d1MetaGet(env, k) {
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS hub_meta (k TEXT PRIMARY KEY, v TEXT)").run();
+    const r = await env.DB.prepare("SELECT v FROM hub_meta WHERE k=?").bind(String(k)).first();
+    return r ? r.v : null;
+  } catch (e) { return null; }
+}
 async function d1Ensure(env) {
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS hub_sessions (tid TEXT PRIMARY KEY, uid TEXT, issued INTEGER, revoked_at INTEGER)").run();
@@ -5261,6 +5276,7 @@ async function onRequest(context) {
     }
     try { await context.env.KV.put("snapbuild/last", String(Date.now())); } catch (e) {}
     try { await caches.default.put(new Request("https://hub.internal/snapbuild-last"), new Response(String(Date.now()), { headers: { "cache-control": "max-age=86400" } })); } catch (e) {}
+    try { await d1MetaPut(context.env, "snapbuild/last", Date.now()); } catch (e) {}
     return json({ ok: true, v: out }, 200);
   }
   /* maintenance: delete rows of the Dashboard Upload tab by Row Key (warm/cron secret or owner) */
@@ -7790,6 +7806,7 @@ export default {
           let _sl = null;
           try { const _cr = await caches.default.match(new Request("https://hub.internal/snapbuild-last")); if (_cr) _sl = await _cr.text(); } catch (e) {}
           if (!_sl) { try { _sl = await env.KV.get("snapbuild/last"); } catch (e) {} }
+          if (!_sl) { try { _sl = await d1MetaGet(env, "snapbuild/last"); } catch (e) {} }
           out.snapAge = _sl ? Math.max(0, Math.round((Date.now() - Number(_sl)) / 60000)) : null;
         } catch (e) { out.snapAge = null; }
         /* build 319 (2 Jan): every dataset's age in minutes, so one look at /health says
