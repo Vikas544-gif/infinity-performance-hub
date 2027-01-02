@@ -56,13 +56,17 @@ if (dryRun) {
   process.exit(0);
 }
 
-let payload;
-try {
-  const tok = await token();
-  payload = await rpc("getMccData", [tok]);
-} catch (e) {
-  console.error("read failed:", e.message);
-  process.exit(1);
+let payload, tok;
+try { tok = await token(); } catch (e) { console.error("login failed:", e.message); process.exit(1); }
+/* the 360/E&G payload is ~2.3 MB and the worker answers "no saved copy" while it is cold.
+   Retry twice before giving up - a cold first read usually succeeds on the second try. */
+for (let attempt = 1; attempt <= 3; attempt++) {
+  try { payload = await rpc("getMccData", [tok]); break; }
+  catch (e) {
+    if (attempt === 3) { console.error("read failed after 3 tries:", e.message); process.exit(1); }
+    console.error(`attempt ${attempt} failed (${e.message}) - retrying in 4s`);
+    await new Promise((r) => setTimeout(r, 4000));
+  }
 }
 
 const data = payload && payload.data ? payload.data : payload;
