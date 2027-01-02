@@ -1168,8 +1168,30 @@ function cors() {
     "access-control-allow-methods": "POST, OPTIONS",
   };
 }
+/* build 327: what the browser sees and what the log keeps are two different things.
+   The hourly counters keep the real reason; the page gets a sentence and a short ref that
+   points at it. Anything that looks like a key, a token or a PEM block never leaves. */
+const LEAK_PATTERNS = [
+  /AIza[0-9A-Za-z_-]{20,}/, /gsk_[A-Za-z0-9]{20,}/, /sk-[A-Za-z0-9]{20,}/, /xkeysib-[A-Za-z0-9-]{10,}/,
+  /Bearer\s+[A-Za-z0-9._-]{10,}/i, /-----BEGIN[^-]{0,40}-----/,
+  /(?:api[_-]?key|token|secret|password)\s*[=:]\s*[^\s&"']{6,}/i,
+  /\b[A-Za-z0-9_\-+\/]{48,}={0,2}\b/,
+];
+function errorLeaks(v) {
+  const t = String(v == null ? "" : v);
+  for (let i = 0; i < LEAK_PATTERNS.length; i++) { try { if (LEAK_PATTERNS[i].test(t)) return true; } catch (e) {} }
+  return false;
+}
 function json(obj, status) {
-  try { FSTAT.note(FSTAT.fn, obj && obj.ok === true, obj && obj.error ? String(obj.error).slice(0, 160) : ""); } catch (e) {}
+  try { FSTAT.note(FSTAT.fn, obj && obj.ok === true, obj && obj.error ? String(obj.error).slice(0, 300) : ""); } catch (e) {}
+  if (obj && obj.ok === false && typeof obj.error === "string") {
+    const raw = obj.error;
+    if (errorLeaks(raw)) {
+      obj = Object.assign({}, obj, { error: "Kuch galat ho gaya. Dobara try karo.", ref: rsHash(raw).slice(0, 8) });
+    } else if (raw.length > 300) {
+      obj = Object.assign({}, obj, { error: raw.slice(0, 300) });
+    }
+  }
   return new Response(JSON.stringify(obj), {
     status: status || 200,
     headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()),
@@ -1190,10 +1212,12 @@ const FSTAT = {
     if (!fn || fn === "__fstat") return;
     const h = this.bucket();
     if (h !== this.hour) { this.hour = h; this.data = {}; this.lastFlush = 0; }
-    const r = this.data[fn] || (this.data[fn] = { n: 0, f: 0, err: "", at: 0, maxms: 0 });
+    const r = this.data[fn] || (this.data[fn] = { n: 0, f: 0, err: "", at: 0, maxms: 0, d: [] });
     r.n++;
     if (!ok) { r.f++; if (err) { r.err = err; r.at = Date.now(); } }
     if (ms && ms > r.maxms) r.maxms = ms;
+    /* build 327: keep the last 200 durations of the hour so p50/p95 can be answered */
+    if (ms) { if (!r.d) r.d = []; r.d.push(Math.round(ms)); if (r.d.length > 200) r.d.shift(); }
   },
   flush: async function (env) {
     if (Date.now() - this.lastFlush < 60000) return;
@@ -1208,6 +1232,7 @@ const FSTAT = {
         a.n += b.n; a.f += b.f;
         if (b.err) { a.err = b.err; a.at = b.at; }
         if (b.maxms > (a.maxms || 0)) a.maxms = b.maxms;
+        a.d = (a.d || []).concat(b.d || []).slice(-200);
         cur[k] = a;
       }
       await kvPutSafe(env, key, JSON.stringify(cur), { expirationTtl: 3 * 86400 });
@@ -7649,6 +7674,8 @@ export default {
         let kvOk = false;
         try { await env.KV.get("props"); kvOk = true; } catch (e) { kvOk = false; }
         out.kv = kvOk;
+        /* temporary probe: is HUB_ACL_SECRET actually set in the environment? */
+        out.aclsec = !!(env && env.HUB_ACL_SECRET);
         /* build 319 (2 Jan): every dataset's age in minutes, so one look at /health says
            which dataset is going stale. null = no copy in this colo. */
         try {
@@ -7693,6 +7720,61 @@ export default {
         out.ok = kvOk && (out.cacheWarm !== false);   /* null (unknown) is not a failure */
       } catch (e) { out.ok = false; out.error = String((e && e.message) || e).slice(0, 160); }
       return new Response(JSON.stringify(out), { status: out.ok ? 200 : 503, headers: Object.assign({ "content-type": "application/json", "cache-control": "no-store" }, cors()) });
+    }
+    /* build 327: latency and failure numbers for the owner.
+       Reads the hourly per-function counters (fstat:<hour>) and answers count, p50, p95 and
+       the last real error per function. Owner only; nobody else sees these numbers. */
+    if (url.pathname === "/api/oplog") {
+      const head = { "content-type": "application/json", "cache-control": "no-store" };
+      try {
+        const tokO = url.searchParams.get("tok") || "";
+        const uidO = tokO ? await readSession(env, tokO) : null;
+        const meO = uidO ? await meFor2(env, uidO) : null;
+        if (!meO || !meO.owner) return new Response(JSON.stringify({ ok: false, error: "No access." }), { status: 401, headers: Object.assign(head, cors()) });
+        const days = Math.min(Math.max(Number(url.searchParams.get("days") || 1) || 1, 1), 3);
+        const kind = String(url.searchParams.get("kind") || "").trim();
+        const hours = [];
+        for (let i = 0; i < days * 24; i++) hours.push(new Date(Date.now() + 19800000 - i * 3600000).toISOString().slice(0, 13));
+        const agg = {};
+        let read = 0;
+        for (const h of hours) {
+          let raw = null;
+          try { raw = await env.KV.get("fstat:" + h); } catch (e) { raw = null; }
+          if (!raw) continue;
+          let cur = null;
+          try { cur = JSON.parse(raw) || {}; } catch (e) { continue; }
+          read++;
+          for (const fn of Object.keys(cur)) {
+            const st = cur[fn] || {};
+            const a = agg[fn] || (agg[fn] = { n: 0, f: 0, d: [], err: "", at: 0, maxms: 0 });
+            a.n += st.n || 0;
+            a.f += st.f || 0;
+            if (Array.isArray(st.d)) a.d = a.d.concat(st.d);
+            if (st.err) { a.err = st.err; a.at = st.at || 0; }
+            if ((st.maxms || 0) > a.maxms) a.maxms = st.maxms;
+          }
+        }
+        const pct = function (arr, p) {
+          if (!arr || !arr.length) return null;
+          const a = arr.slice().sort(function (x, y) { return x - y; });
+          return a[Math.min(a.length - 1, Math.floor(p * (a.length - 1)))];
+        };
+        const pack = function (a) {
+          return { count: a.n, fails: a.f, p50: pct(a.d, 0.5), p95: pct(a.d, 0.95), max: a.maxms || pct(a.d, 1), samples: a.d.length, lastError: a.err || null, lastAt: a.at ? new Date(a.at).toISOString() : null };
+        };
+        if (kind) {
+          const a = agg[kind];
+          if (!a) return new Response(JSON.stringify({ ok: false, error: "No numbers for " + kind + " in the last " + days + " day(s).", known: Object.keys(agg).sort() }), { status: 404, headers: Object.assign(head, cors()) });
+          return new Response(JSON.stringify({ ok: true, v: Object.assign({ kind: kind, days: days, hoursWithData: read }, pack(a)) }), { status: 200, headers: Object.assign(head, cors()) });
+        }
+        const byFn = {};
+        Object.keys(agg).sort().forEach(function (fn) { byFn[fn] = pack(agg[fn]); });
+        const all = { n: 0, f: 0, d: [], maxms: 0 };
+        Object.keys(agg).forEach(function (fn) { all.n += agg[fn].n; all.f += agg[fn].f; all.d = all.d.concat(agg[fn].d); if (agg[fn].maxms > all.maxms) all.maxms = agg[fn].maxms; });
+        return new Response(JSON.stringify({ ok: true, v: { days: days, hoursWithData: read, all: pack(all), byFn: byFn } }), { status: 200, headers: Object.assign(head, cors()) });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: String((e && e.message) || e).slice(0, 200) }), { status: 500, headers: Object.assign(head, cors()) });
+      }
     }
     if (url.pathname === "/api/rpc" || url.pathname.startsWith("/api/")) {
       /* build 176: cut a restricted login's payload down to its own centres, server-side */

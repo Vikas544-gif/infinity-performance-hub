@@ -139,6 +139,16 @@ elif [ "$gate_line" -ge "$lead_branch" ]; then
 fi
 say "OK   auth    every RPC needs a session before the dispatcher runs"
 
+# ---------- 5. centre isolation (regression guard) ----------
+# A login pinned to one centre must never see another centre's rows, and an empty
+# access record must mean "nothing", not "everything". This runs the real worker code
+# with a fake KV: the scoping helpers, the PAGE_FNS table and the dispatcher's answer.
+if out=$(node "$ROOT/scripts/test-isolation.mjs" 2>&1); then
+  say "OK   isolation  $(printf '%s' "$out" | grep -c '^PASS') checks passed"
+else
+  fail "centre isolation test failed: $(printf '%s' "$out" | grep '^FAIL' | head -3 | tr '\n' ' ')"
+fi
+
 # ---------- result ----------
 if [ "$FAIL" -ne 0 ]; then
   say ""
