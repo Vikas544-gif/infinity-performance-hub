@@ -1,0 +1,11 @@
+{
+  "month": "2026-12",
+  "source": "Lead Report page (Lead sheet), Dec-2026 - verified 2 Jan 2027",
+  "centres": {
+    "Thane":       { "leads": 3729, "sales": 99 },
+    "Pune":        { "leads": 1802, "sales": 55 },
+    "Malad":       { "leads": 2701, "sales": 73 },
+    "Navi Mumbai": { "leads": 933,  "sales": 15 }
+  },
+  "total": { "leads": 9165, "sales": 242 }
+}
