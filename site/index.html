@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><link rel="preload" as="script" href="/app-core-b256.js?v=338"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
+<head><link rel="preload" as="script" href="/app-core-b256.js?v=339"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ctext y=%2726%27 font-size=%2726%27%3E%F0%9F%A6%81%3C/text%3E%3C/svg%3E">
 <script>/* google.script.run adapter -> POST /api/rpc */
 (function(){
 var m=location.hash.match(/[#&]t=([^&]+)/);if(m){window.TICKET=m[1];history.replaceState(null,"",location.pathname)}
@@ -328,7 +328,7 @@ try{ if(!sessionStorage.getItem('ap.tok') && window.gateStart) window.gateStart(
 </div>
 </main>
 <script src="/hubfast.js?v=3"></script>
-<script src="/app-core-b256.js?v=338"></script>
+<script src="/app-core-b256.js?v=339"></script>
 <style>#acp table{table-layout:fixed;width:100%}#acp th:nth-child(1),#acp td:nth-child(1){width:24%}#acp th:nth-child(2),#acp td:nth-child(2){width:14%}#acp th:nth-child(4),#acp td:nth-child(4){width:9%}#acp th:nth-child(5),#acp td:nth-child(5){width:12%}#acp td,#acp th{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;vertical-align:top;text-align:left!important;position:static}#acp td:nth-child(5) button{display:block;margin:0 0 4px 0;width:100%}</style>
 <style>
 /* ===== Access Control — premium panel (31 Dec) ===== */
@@ -1311,7 +1311,7 @@ document.addEventListener("click",function(){setTimeout(paint,50);setTimeout(pai
 document.addEventListener("visibilitychange",function(){if(!document.hidden)setTimeout(paint,100)});
 setInterval(beat,5000);
 /* 17 Dec: safety net - if the page in view has not refreshed for 3 minutes (a stuck in-flight call, a timer that died), re-open it once so it fetches again. */
-setInterval(function(){try{if(document.hidden)return;var pt0=pageTitle();if(pt0==="Sales Report")return;var t=oldestFor();if(t===null)return;if(Date.now()-t<180000)return;var pt=pageTitle();var bs=[].slice.call(document.querySelectorAll("#tabs button"));var b=bs.filter(function(x){return x.textContent.trim()===pt})[0];if(!b)return;if(document.body.classList.contains("prosOn")&&pt!=="Prospect")return;b.click()}catch(e){}},60000);
+setInterval(function(){try{if(document.hidden)return;var pt0=pageTitle();if(pt0==="Sales Report")return;var t=oldestFor();if(t===null)return;if(Date.now()-t<180000)return;var bs=[].slice.call(document.querySelectorAll("#tabs button"));var onB=bs.filter(function(x){return /(^|\s)(on|active)(\s|$)/.test(x.className)})[0];var pt=onB?onB.textContent.trim():pageTitle();var b=onB||bs.filter(function(x){return x.textContent.trim()===pt})[0];if(!b)return;if(document.body.classList.contains("prosOn")&&pt!=="Prospect")return;b.click()}catch(e){}},60000);
 ["click","change","input","keyup"].forEach(function(ev){document.addEventListener(ev,function(){setTimeout(beat,60)},true)});
 try{new MutationObserver(function(){if(!B||!document.body.contains(B)){ensure();paint()}else if(document.getElementById("fresh")){syncHead(oldest())}}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}
 document.addEventListener("DOMContentLoaded",beat);
