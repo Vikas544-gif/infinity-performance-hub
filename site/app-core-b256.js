@@ -1742,7 +1742,7 @@ var SKIP=/avg|average|conv|%|rate|ratio|share|per |tenure|target|achiev|rank|3m|
 function proc(t){if(t.hasAttribute("data-nogt"))return;
  var hs=t.tHead&&t.tHead.rows.length?t.tHead.rows[t.tHead.rows.length-1]:null;if(!hs||!t.tBodies.length)return;
  var n=hs.cells.length;if(n<2)return;
- var rows=[].filter.call(t.tBodies[0].rows,function(r){return r.cells.length===n&&!r.classList.contains("gtr")&&r.style.display!=="none"});
+ var rows=[].filter.call(t.tBodies[0].rows,function(r){return r.cells.length===n&&!r.classList.contains("gtr")&&!r.classList.contains("tot")&&r.style.display!=="none"});
  if(rows.length<2){var o0=t.querySelector("tr.gtr");if(o0)o0.remove();return}
  if(/grand total/i.test(rows[rows.length-1].cells[0].textContent))return;
  var sums=[],ok=[];
