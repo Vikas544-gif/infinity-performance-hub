@@ -1308,6 +1308,13 @@ const LGMEM = new Map();   // build 193: the payload cache lives in isolate memo
 async function lgGet(env, key) {
   const e = LGMEM.get(key);
   if (e && e.text) return e;
+  /* a cold isolate used to answer "no saved copy" even though another colo had just built
+     the same payload. The last good copy now also lives in the edge cache (per colo, no KV
+     write cap), so a fresh isolate serves it instead of failing the page. */
+  try {
+    const raw = await cGet("lg:" + key);
+    if (raw) { const rec = JSON.parse(raw); if (rec && rec.text) { LGMEM.set(key, rec); return rec; } }
+  } catch (e) {}
   return null;
 }
 async function lgPut(env, key, text, prevHash) {
@@ -1319,6 +1326,7 @@ async function lgPut(env, key, text, prevHash) {
   const h = (await sha(stable)).slice(0, 16);
   LGMEM.set(key, { t: Date.now(), h: h, text: text });
   if (LGMEM.size > 40) { const first = LGMEM.keys().next().value; LGMEM.delete(first); }
+  try { await cPut("lg:" + key, JSON.stringify({ t: Date.now(), h: h, text: text }), 1800); } catch (e) {}
   return h;
 }
 function withAge(text, ageSec) {
@@ -1410,7 +1418,8 @@ async function staleServe(env, key, builder, ttlMs, tag, wait) {
     }
     return out(withAge(rec.text, Math.round(ageMs / 1000)), (tag || "native") + (ageMs > ttl ? "-stale" : ""));
   }
-  const ok0 = await lgRefresh(env, key, builder, null);
+  let ok0 = await lgRefresh(env, key, builder, null);
+  if (!ok0) { await new Promise(function (r) { setTimeout(r, 2500); }); ok0 = await lgRefresh(env, key, builder, null); }
   if (!ok0) throw new Error("first read failed: " + key);
   const rec4 = await lgGet(env, key);
   if (!rec4) throw new Error("no copy after read: " + key);
