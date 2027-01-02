@@ -5459,7 +5459,6 @@ async function onRequest(context) {
 
   // build 196: owner-only "Build now" for the daily snapshot.
   if (fn === "snapBuild") {
-    if (context.request.headers.get("x-snap-probe") === "1") return json({ ok: false, error: "probe reached snapBuild" }, 200);
     /* build 327d (2 Jan, main): the daily snapshot is a scheduled job, so it must not need a
        human session. A warm/cron secret may run it too; the sub-calls get a short-lived
        session minted for the owner, which is what the internal RPCs need. */
